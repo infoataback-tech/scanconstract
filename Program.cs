@@ -1,55 +1,129 @@
 using System.Diagnostics;
-using System.Net.NetworkInformation;
-using ContractCheck;
 using ContractCheck.Components;
+using Microsoft.AspNetCore.Components.WebView.WindowsForms;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Web.WebView2.Core;
 
-[assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]
-[assembly: System.Runtime.Versioning.SupportedOSPlatform("linux")]
+namespace ContractCheck;
 
-const string Url = "http://127.0.0.1:5077";
-Console.OutputEncoding = System.Text.Encoding.UTF8;
-
-if (args is ["--selftest"]) return SelfTest.Run();
-
-if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == 5077))
+static class Program
 {
-    OpenWindow();       // already running
-    return 0;
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args is ["--selftest"]) return SelfTest.Run();
+        if (args is ["--read", var pdf]) return SelfTest.Read(pdf);
+
+        ApplicationConfiguration.Initialize();
+        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            if (MessageBox.Show("برای نمایش پنجره برنامه، «Microsoft WebView2» لازم است که روی این ویندوز نیست.\nصفحه دانلود آن از سایت مایکروسافت باز شود؟",
+                    "کنترل قراردادها", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                Process.Start(new ProcessStartInfo("https://go.microsoft.com/fwlink/p/?LinkId=2124703") { UseShellExecute = true });
+            return 1;
+        }
+        try { Application.Run(new MainForm(new Store())); }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"فایل دیتابیس کنار برنامه باز یا ساخته نشد:\n{Store.DefaultPath}\n\nبرنامه را در پوشه‌ای بگذارید که اجازه نوشتن دارد، مثل Documents.\n\n{e.Message}",
+                "کنترل قراردادها", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show("برنامه باز نشد:\n" + e.Message, "کنترل قراردادها", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        return 0;
+    }
 }
 
-var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
-builder.WebHost.UseUrls(Url);           // this computer only: the files are personal documents
-builder.Configuration["AllowedHosts"] = "127.0.0.1";
-builder.Logging.SetMinimumLevel(LogLevel.Warning);
-builder.Services.AddRazorComponents().AddInteractiveServerComponents();
-builder.Services.AddSingleton(new Store());
-builder.Services.AddSingleton<Runner>();
-var app = builder.Build();
-
-app.UseAntiforgery();
-app.MapStaticAssets();
-app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
-
-const string Xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-app.MapGet("/roster-template", () => Results.File(ExcelFiles.RosterTemplate(), Xlsx, "نمونه لیست پرسنل.xlsx"));
-app.MapGet("/runs/{id:long}/excel", (long id, Store s) => s.Runs().FirstOrDefault(r => r.Id == id) is { } run
-    ? Results.File(ExcelFiles.Report(run, s.Contracts(id), s.Unsigned(id)), Xlsx, $"نتیجه قراردادها {run.Start.Replace('/', '-')} تا {run.End.Replace('/', '-')}.xlsx")
-    : Results.NotFound());
-app.MapGet("/contracts/{id:long}/file", (long id, Store s) =>
-    s.ContractPath(id) is { } p && File.Exists(p) && Path.GetExtension(p).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
-        ? Results.File(p, "application/pdf") : Results.NotFound("فایل پیدا نشد"));
-
-app.Lifetime.ApplicationStarted.Register(() =>
+class MainForm : Form
 {
-    Console.WriteLine($"ContractCheck: {Url}\nClose this window to exit the program.");
-    OpenWindow();
-});
-app.Run();
-return 0;
+    public MainForm(Store store)
+    {
+        var runner = new Runner(store);
+        Text = "کنترل قراردادهای پرسنل";
+        using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico")!) Icon = new System.Drawing.Icon(icon);
+        MinimumSize = new System.Drawing.Size(900, 600);
+        WindowState = FormWindowState.Maximized;
 
-static void OpenWindow()
+        var services = new ServiceCollection();
+        services.AddWindowsFormsBlazorWebView();
+        services.AddSingleton(store);
+        services.AddSingleton(runner);
+        services.AddSingleton(new Desktop(this));
+
+        var view = new EmbeddedWebView
+        {
+            Dock = DockStyle.Fill,
+            HostPage = "wwwroot/index.html",
+            Services = services.BuildServiceProvider(),
+        };
+        // The default is a folder next to the exe, where only the database belongs.
+        view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ContractCheck", "WebView2");
+        view.RootComponents.Add<Home>("#app");
+        Controls.Add(view);
+
+        FormClosing += (_, e) =>
+        {
+            if (runner.Busy && MessageBox.Show(this, "بررسی هنوز تمام نشده و نتیجه آن ذخیره نمی‌شود. برنامه بسته شود؟", Text,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) e.Cancel = true;
+        };
+    }
+}
+
+/// Serves the page from inside the exe.
+class EmbeddedWebView : BlazorWebView
 {
-    if (!OperatingSystem.IsWindows()) return;
-    try { Process.Start(new ProcessStartInfo("msedge", $"--app={Url} --start-maximized") { UseShellExecute = true }); }
-    catch { try { Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true }); } catch { Console.WriteLine("Open " + Url); } }
+    public override IFileProvider CreateFileProvider(string contentRootDir) => new EmbeddedFileProvider(typeof(EmbeddedWebView).Assembly, "wwwroot");
+}
+
+/// Windows dialogs for the page.
+public class Desktop(Form owner)
+{
+    const string Excel = "Excel (*.xlsx)|*.xlsx";
+
+    public Task<string?> PickFolder(string? current) => Ask(() =>
+    {
+        using var d = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = "پوشه قراردادها", InitialDirectory = Directory.Exists(current) ? current : "" };
+        return d.ShowDialog(owner) == DialogResult.OK ? d.SelectedPath : null;
+    });
+
+    public Task<string?> PickExcel() => Ask(() =>
+    {
+        using var d = new OpenFileDialog { Title = "لیست پرسنل فعال", Filter = Excel };
+        return d.ShowDialog(owner) == DialogResult.OK ? d.FileName : null;
+    });
+
+    /// Asks where to save, writes the file and opens it. Returns the path, or null when cancelled.
+    public async Task<string?> SaveExcel(string name, byte[] content)
+    {
+        var path = await Ask(() =>
+        {
+            using var d = new SaveFileDialog { Title = "ذخیره فایل اکسل", Filter = Excel, FileName = name };
+            return d.ShowDialog(owner) == DialogResult.OK ? d.FileName : null;
+        });
+        if (path == null) return null;
+        await File.WriteAllBytesAsync(path, content);
+        try { Open(path); } catch (System.ComponentModel.Win32Exception) { }     // no Excel here; the file is saved anyway
+        return path;
+    }
+
+    public void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+
+    /// Posts the dialog, because WebView2 freezes when a modal loop starts inside one of its own events.
+    Task<string?> Ask(Func<string?> dialog)
+    {
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        owner.BeginInvoke(() =>
+        {
+            try { done.SetResult(dialog()); }
+            catch (Exception e) { done.SetException(e); }
+        });
+        return done.Task;
+    }
 }

@@ -9,11 +9,12 @@ public class Store
     public string DbPath { get; }
     readonly string _cs;
 
-    public Store(string? dir = null)
+    /// Beside the exe. AppContext.BaseDirectory would be the temp folder a single-file exe unpacks to.
+    public static string DefaultPath => Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "contracts.db");
+
+    public Store(string? path = null)
     {
-        dir ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "ContractCheck");
-        Directory.CreateDirectory(dir);
-        DbPath = Path.Combine(dir, "contracts.db");
+        DbPath = path ?? DefaultPath;
         _cs = $"Data Source={DbPath};Foreign Keys=True";
         using var c = Open();
         Exec(c, """

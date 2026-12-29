@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using PDFtoImage;
 using SkiaSharp;
@@ -20,15 +21,27 @@ public sealed class PageReader : IDisposable
     readonly ConcurrentDictionary<string, ConcurrentBag<Engine>> _engines = new();   // engines are not thread-safe
     static readonly string TessData = FindTessData();
 
-    /// Tesseract cannot open a non-ASCII path on Windows (a Persian folder or user name), so copy the models to ProgramData then.
+    /// Tesseract needs the models as files and cannot open a non-ASCII path on Windows (a Persian user name), hence ProgramData.
     static string FindTessData()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, "tessdata");
-        if (!OperatingSystem.IsWindows() || dir.All(char.IsAscii)) return dir;
-        var copy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ContractCheck", "tessdata");
-        Directory.CreateDirectory(copy);
-        foreach (var f in Directory.GetFiles(dir)) File.Copy(f, Path.Combine(copy, Path.GetFileName(f)), true);
-        return copy;
+        var root = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) : Path.GetTempPath();
+        var dir = Path.Combine(root, "ContractCheck", "tessdata");
+        Directory.CreateDirectory(dir);
+        foreach (var model in new[] { "fas.traineddata", "fasb.traineddata" })
+        {
+            using var s = typeof(PageReader).Assembly.GetManifestResourceStream("tessdata." + model)!;
+            var file = new FileInfo(Path.Combine(dir, model));
+            if (file.Exists && file.Length == s.Length) continue;
+            using var f = file.Create();
+            s.CopyTo(f);
+        }
+        // A single-file exe unpacks its DLLs to a temp folder that Tesseract's loader does not know, nor finds the VC++ runtime in.
+        if (((string?)AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES"))?.Split(Path.PathSeparator).FirstOrDefault(d => File.Exists(Path.Combine(d, "tesseract55.dll"))) is { } native)
+        {
+            NativeLibrary.Load(Path.Combine(native, "tesseract55.dll"));
+            TesseractOCR.InteropDotNet.LibraryLoader.Instance.CustomSearchPath = native;
+        }
+        return dir;
     }
 
     public static int PageCount(string path)
