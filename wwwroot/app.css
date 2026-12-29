@@ -21,6 +21,7 @@ small { font-size: 13px; color: var(--ink2); }
 
 /* shell */
 #app { height: 100%; }
+.opening { padding-top: 40vh; text-align: center; font-size: 20px; color: #fff; }
 .shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100%; background: linear-gradient(200deg, var(--side2), var(--side) 45%, var(--deep)); }
 .side { display: flex; flex-direction: column; gap: 4px; padding: 22px 14px 14px; color: #fff; overflow: hidden; } .side :focus-visible { outline-color: #fff; outline-offset: -3px; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 6px 20px; font-size: 18px; font-weight: 700; line-height: 1.5; }

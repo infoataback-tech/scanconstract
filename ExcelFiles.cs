@@ -83,7 +83,7 @@ public static class ExcelFiles
         ws = Sheet(wb, "خلاصه", "عنوان", "مقدار");
         n = 1;
         foreach (var (k, v) in new (string, object)[] { ("شروع دوره", run.Start), ("پایان دوره", run.End), ("پوشه", run.Folder), ("تعداد پرسنل", run.People),
-            ("تعداد قرارداد", rows.Count), ("تایید", rows.Count(r => r.Approved)), ("نیاز به بازبینی", rows.Count(r => !r.Approved)), ("امضا نکرده‌ها", unsigned.Count) })
+            ("تعداد قرارداد", rows.Count), ("تایید", rows.Count(r => r.Approved)), ("نیاز به بازبینی", rows.Count(r => !r.Approved)), ("امضا نکرده‌ها", run.People == 0 ? "لیست پرسنل داده نشده" : unsigned.Count) })
             Fill(ws, ++n, [k, v]);
         Finish(ws, n, 2);
         return Save(wb);

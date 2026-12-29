@@ -79,6 +79,8 @@ public static class SelfTest
         using var rep = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0], store.Contracts(id), store.Unsigned(id))));
         Is(rep.Worksheet(1).Cell(2, 15).GetString(), "نیاز به بازبینی", "report status");
         Is(rep.Worksheet(2).Cell(2, 2).GetString(), b, "report unsigned");
+        using var noList = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0] with { People = 0 }, rows, [])));
+        Is(noList.Worksheet(3).CellsUsed().Any(c => c.GetString() == "لیست پرسنل داده نشده"), true, "no staff list is not zero unsigned");
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         dir.Delete(true);
 
