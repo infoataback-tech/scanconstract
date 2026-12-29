@@ -1,0 +1,8 @@
+bin/
+obj/
+out/
+# contracts, staff lists and results are personal data
+*.pdf
+*.xlsx
+*.db
+*.jpg

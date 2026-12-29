@@ -1,0 +1,76 @@
+using ClosedXML.Excel;
+
+namespace ContractCheck;
+
+/// ContractCheck --selftest
+public static class SelfTest
+{
+    static int _failed;
+    static void Is<T>(T actual, T expected, string what)
+    {
+        if (EqualityComparer<T>.Default.Equals(actual, expected)) return;
+        _failed++;
+        Console.WriteLine($"FAIL {what}: {actual} (expected {expected})");
+    }
+
+    public static int Run()
+    {
+        const string a = "0123456789", b = "9876543202", s = "1402/10/01", e = "1402/12/29";
+        Is(PersianText.IsNationalId(a), true, "valid id");
+        Is(PersianText.IsNationalId("0123456780"), false, "bad checksum");
+        Is(PersianText.ParseDate("۱۴۰۲/۱۰/۱"), s, "persian digits");
+        Is(PersianText.ParseDate("14021001"), s, "compact");
+        Is(PersianText.ParseDate("1402/12/30"), null, "not a leap year");
+        Is(PersianText.ParseDate("1403/12/30"), "1403/12/30", "leap year");
+        Is(PersianText.IdFromFileName("/x/123456789.pdf"), a, "lost leading zero");
+        Is(PersianText.IdFromFileName("سه ماهه 1404.pdf"), null, "not an id");
+
+        PageInfo P(int n, string? id = null, string? st = null, string? en = null, Ink ink = Ink.Signed) => new(n, id, id == null ? [] : [id], st, en, ink);
+        var roster = new Dictionary<string, Person> { [a] = new() { NationalId = a, HireDate = "1400/01/01" }, [b] = new() { NationalId = b, HireDate = "1402/11/05" } };
+        ContractRow C(string? file, params PageInfo[] p) => Checker.Check("/x/f.pdf", file, [.. p], s, e, roster);
+        Is(C(a, P(1, a, s, e), P(2)).Note, "", "good contract");
+        Is(C(a, P(1, b, s, e)).IdOk, false, "other person's id");
+        Is(C(a, P(1, a, s, "1402/11/30")).PeriodOk, false, "wrong end");
+        Is(C(a, P(1, a)).Approved, false, "unread period");
+        Is(C(a, P(1, a, s, e), P(2, ink: Ink.Missing)).Signed, false, "one page unsigned");
+        Is(C(a, P(1, a, s, e, Ink.NoLabel)).Approved, false, "no signature block");
+        Is(C(b, P(1, b, "1402/11/05", e)).Note, "", "new hire starts at hire date");
+        Is(C(b, P(1, b, s, e)).PeriodOk, false, "new hire dated from period start");
+        Is(Checker.Check("/x", a, [P(1, a, s, e)], s, e, new Dictionary<string, Person>()).Approved, false, "not on roster");
+        Is(Checker.Split(null, [P(1, a), P(2), P(3, b), P(4)]).Count, 2, "combined file");
+
+        var rows = new List<ContractRow> { C(a, P(1, a, s, e)), C(a, P(1, a, s, e)) };
+        Checker.MarkDuplicates(rows);
+        Is(rows.Any(r => r.Approved), false, "duplicates");
+        var un = Checker.FindUnsigned([.. roster.Values, new() { NationalId = "x", HireDate = "1403/01/01" }], rows, e);
+        Is(string.Join(',', un.Select(u => u.NationalId)), b, "unsigned: only the active person without a contract");
+
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("x");
+        ws.Cell(1, 1).Value = "گزارش";
+        (ws.Cell(2, 1).Value, ws.Cell(2, 2).Value, ws.Cell(2, 3).Value, ws.Cell(2, 4).Value) = ("نام", "نام خانوادگي", "كد ملي", "تاريخ استخدام");
+        (ws.Cell(3, 1).Value, ws.Cell(3, 2).Value, ws.Cell(3, 3).Value, ws.Cell(3, 4).Value) = ("علی", "الف", 123456789, 14001005);
+        (ws.Cell(4, 1).Value, ws.Cell(4, 2).Value, ws.Cell(4, 3).Value, ws.Cell(4, 4).Value) = ("رضا", "ب", "۹۸۷۶۵۴۳۲۰۲", new DateTime(2024, 1, 25));
+        (ws.Cell(5, 1).Value, ws.Cell(5, 3).Value, ws.Cell(5, 4).Value) = ("بد", "123", "فردا");
+        var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        ms.Position = 0;
+        var (people, problems) = ExcelFiles.ReadRoster(ms);
+        Is(string.Join('|', people.Take(2).Select(p => $"{p.NationalId} {p.Name} {p.HireDate}")), $"{a} علی الف 1400/10/05|{b} رضا ب 1402/11/05", "roster");
+        Is(people[2].HireDateError, "فردا", "bad hire date is kept");
+        Is(problems.Count, 1, "bad id reported");
+
+        var dir = Directory.CreateTempSubdirectory();
+        var store = new Store(dir.FullName);
+        long id = store.Save(s, e, "/x", 2, rows, un);
+        Is(store.Contracts(id)[0].Note, rows[0].Note, "db round trip");
+        using var rep = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0], store.Contracts(id), store.Unsigned(id))));
+        Is(rep.Worksheet(1).Cell(2, 15).GetString(), "نیاز به بازبینی", "report status");
+        Is(rep.Worksheet(2).Cell(2, 2).GetString(), b, "report unsigned");
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        dir.Delete(true);
+
+        Console.WriteLine(_failed == 0 ? "OK" : $"{_failed} failed");
+        return _failed;
+    }
+}
