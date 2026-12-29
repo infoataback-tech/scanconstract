@@ -2,7 +2,7 @@ using ClosedXML.Excel;
 
 namespace ContractCheck;
 
-/// ContractCheck --selftest
+/// ContractCheck --selftest | --read file.pdf (redirect the output to a file: a window app has no console)
 public static class SelfTest
 {
     static int _failed;
@@ -11,6 +11,18 @@ public static class SelfTest
         if (EqualityComparer<T>.Default.Equals(actual, expected)) return;
         _failed++;
         Console.WriteLine($"FAIL {what}: {actual} (expected {expected})");
+    }
+
+    /// What the reader sees on each page of one file.
+    public static int Read(string pdf)
+    {
+        using var reader = new PageReader();
+        for (int i = 0; i < PageReader.PageCount(pdf); i++)
+        {
+            var p = reader.Read(pdf, i);
+            Console.WriteLine($"page {p.Page}: id={p.Id} period={p.Start}-{p.End} signature={p.Signature}");
+        }
+        return 0;
     }
 
     public static int Run()
@@ -61,12 +73,14 @@ public static class SelfTest
         Is(problems.Count, 1, "bad id reported");
 
         var dir = Directory.CreateTempSubdirectory();
-        var store = new Store(dir.FullName);
+        var store = new Store(Path.Combine(dir.FullName, "contracts.db"));
         long id = store.Save(s, e, "/x", 2, rows, un);
         Is(store.Contracts(id)[0].Note, rows[0].Note, "db round trip");
         using var rep = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0], store.Contracts(id), store.Unsigned(id))));
         Is(rep.Worksheet(1).Cell(2, 15).GetString(), "نیاز به بازبینی", "report status");
         Is(rep.Worksheet(2).Cell(2, 2).GetString(), b, "report unsigned");
+        using var noList = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0] with { People = 0 }, rows, [])));
+        Is(noList.Worksheet(3).CellsUsed().Any(c => c.GetString() == "لیست پرسنل داده نشده"), true, "no staff list is not zero unsigned");
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         dir.Delete(true);
 

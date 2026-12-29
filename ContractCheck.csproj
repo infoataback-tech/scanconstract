@@ -1,21 +1,50 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- below GitHub's 100 MB file limit -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <!-- wwwroot is embedded in the exe (EmbeddedWebView), not copied beside it -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <!-- WindowsBase version clash inside WebView2's WPF part, which is not used -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>1.1.0</Version>
+    <Product>کنترل قراردادها</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.*" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.WindowsForms" Version="10.0.130" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="10.0.*" />
     <PackageReference Include="PDFtoImage" Version="6.1.0" />
     <PackageReference Include="TesseractOCR" Version="5.5.11" />
   </ItemGroup>
   <ItemGroup>
-    <None Update="tessdata/*;README.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Using Remove="System.Drawing" />
+    <Content Remove="wwwroot/**" />
+    <EmbeddedResource Include="wwwroot/*" LogicalName="wwwroot.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(PkgMicrosoft_AspNetCore_Components_WebView)/staticwebassets/*" LogicalName="wwwroot._framework.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="tessdata/*" LogicalName="tessdata.%(Filename)%(Extension)" />
     <EmbeddedResource Include="digits.bin" LogicalName="digits.bin" />
-    <!-- VC++ runtime next to the exe, so a clean Windows needs no separate install -->
-    <None Include="native/win-x64/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(RuntimeIdentifier)' == 'win-x64'" />
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <!-- VC++ runtime shipped with the app, so a clean Windows needs no separate install -->
+    <None Include="native/win-x64/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Only the exe belongs in the output folder. -->
+  <Target Name="ExeOnly" AfterTargets="Publish">
+    <ItemGroup><Stray Include="$(PublishDir)*.pdb;$(PublishDir)*.xml;$(PublishDir)*.json" /></ItemGroup>
+    <Delete Files="@(Stray)" />
+  </Target>
 </Project>
