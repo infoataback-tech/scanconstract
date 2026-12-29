@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
+    <PackageReference Include="PDFtoImage" Version="6.1.0" />
+    <PackageReference Include="TesseractOCR" Version="5.5.11" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="tessdata/*;README.txt" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="digits.bin" LogicalName="digits.bin" />
+    <!-- VC++ runtime next to the exe, so a clean Windows needs no separate install -->
+    <None Include="native/win-x64/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(RuntimeIdentifier)' == 'win-x64'" />
+  </ItemGroup>
+</Project>

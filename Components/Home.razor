@@ -1,0 +1,160 @@
+@page "/"
+@implements IDisposable
+@inject Runner Runner
+@inject Store Store
+
+<header><h1>کنترل قراردادهای پرسنل</h1></header>
+<main>
+    <section class="form">
+        <div class="field wide">
+            <label for="folder">پوشه قراردادها</label>
+            <div class="row">
+                <input id="folder" dir="ltr" @bind="_folder" placeholder="C:\Contracts" />
+                <button type="button" @onclick="() => Browse(_folder)">انتخاب پوشه</button>
+            </div>
+            @if (_dirs != null)
+            {
+                <div class="browse">
+                    <div class="row"><b dir="ltr">@(_at ?? "این رایانه")</b>
+                        @if (_at != null) { <button type="button" @onclick="() => Browse(Path.GetDirectoryName(_at))">پوشه بالاتر</button>
+                            <button type="button" class="primary" @onclick="() => { _folder = _at; _dirs = null; }">همین پوشه (@_pdfs فایل PDF)</button> }
+                        <button type="button" @onclick="() => _dirs = null">بستن</button></div>
+                    <ul>@foreach (var d in _dirs) { <li><button type="button" class="link" dir="auto" @onclick="() => Browse(d)">@(Path.GetFileName(d) is { Length: > 0 } n ? n : d)</button></li> }</ul>
+                </div>
+            }
+        </div>
+        <div class="field"><label for="start">شروع دوره</label><input id="start" dir="ltr" @bind="_start" placeholder="1403/10/01" /></div>
+        <div class="field"><label for="end">پایان دوره</label><input id="end" dir="ltr" @bind="_end" placeholder="1403/12/30" /></div>
+        <div class="field wide">
+            <label for="roster">لیست پرسنل فعال (اکسل xlsx)</label>
+            <InputFile id="roster" OnChange="LoadRoster" accept=".xlsx" />
+            <small>ستون‌ها: کد ملی، نام، نام خانوادگی، تاریخ استخدام. <a href="/roster-template" download>دانلود فایل نمونه</a></small>
+            @if (_people != null) { <small class="good">@_people.Count نفر خوانده شد.</small> }
+            @if (_problems.Count > 0) { <details class="warn"><summary>@_problems.Count نکته در فایل اکسل</summary><ul>@foreach (var p in _problems) { <li>@p</li> }</ul></details> }
+        </div>
+        <div class="field wide row">
+            @if (Runner.Busy)
+            {
+                <progress max="@Math.Max(1, Runner.Total)" value="@Runner.Done" aria-label="پیشرفت"></progress><span>@Runner.Done از @Runner.Total صفحه</span>
+                <button type="button" @onclick="Runner.Cancel">توقف</button>
+            }
+            else { <button type="button" class="primary" @onclick="Start">شروع بررسی</button> }
+            @if ((_error ?? Runner.Message) is { } err) { <span class="error" role="alert">@err</span> }
+        </div>
+    </section>
+
+    @if (_runs.Count > 0)
+    {
+        <section>
+            <div class="row">
+                <label for="run">بررسی‌ها</label>
+                <select id="run" value="@_runId" @onchange="e => Show(long.Parse(e.Value!.ToString()!))">
+                    @foreach (var r in _runs) { <option value="@r.Id">دوره @r.Start تا @r.End (انجام: @r.CreatedAt)</option> }
+                </select>
+                <a class="button primary" href="/runs/@_runId/excel" download>دریافت خروجی اکسل</a>
+            </div>
+            <div class="tabs" role="tablist">
+                <button type="button" role="tab" aria-selected="@(_tab == 0 ? "true" : "false")" @onclick="() => _tab = 0">همه قراردادها (@_rows.Count)</button>
+                <button type="button" role="tab" aria-selected="@(_tab == 1 ? "true" : "false")" @onclick="() => _tab = 1">تایید (@_rows.Count(r => r.Approved))</button>
+                <button type="button" role="tab" aria-selected="@(_tab == 2 ? "true" : "false")" @onclick="() => _tab = 2">نیاز به بازبینی (@_rows.Count(r => !r.Approved))</button>
+                <button type="button" role="tab" aria-selected="@(_tab == 3 ? "true" : "false")" @onclick="() => _tab = 3">امضا نکرده‌ها (@_unsigned.Count)</button>
+            </div>
+            <div class="scroll">
+            @if (_tab == 3)
+            {
+                <table><thead><tr><th>ردیف</th><th>کد ملی</th><th>نام</th><th>تاریخ استخدام</th><th>وضعیت</th></tr></thead>
+                <tbody>@foreach (var (u, i) in _unsigned.Select((u, i) => (u, i + 1))) { <tr><td>@i</td><td>@u.NationalId</td><td>@u.Name</td><td>@u.HireDate</td><td>@u.State</td></tr> }</tbody></table>
+                @if (_unsigned.Count == 0) { <p>@(_runs.First(r => r.Id == _runId).People == 0 ? "برای این بررسی لیست پرسنل وارد نشده است." : "همه پرسنل قرارداد امضاشده دارند.")</p> }
+            }
+            else
+            {
+                <table><thead><tr><th>فایل</th><th>صفحات</th><th>نام</th><th>کد ملی</th><th>شروع</th><th>پایان</th><th>امضا</th><th>نتیجه</th><th>توضیحات</th></tr></thead>
+                <tbody>@foreach (var r in _rows.Where(r => _tab == 0 || r.Approved == (_tab == 1)))
+                {
+                    <tr class="@(r.Approved ? "" : "review")">
+                        <td dir="ltr"><a href="/contracts/@r.Id/file#page=@r.Pages.Split('-')[0]" target="_blank">@r.File</a></td><td dir="ltr">@r.Pages</td><td>@r.Name</td>
+                        <td class="@Css(r.IdOk)">@(r.DocId ?? "؟")</td><td class="@Css(r.Start == r.ExpectedStart)">@(r.Start ?? "؟")</td><td class="@Css(r.End == r.ExpectedEnd)">@(r.End ?? "؟")</td>
+                        <td class="@Css(r.Signed)">@(r.Signed ? "دارد" : "؟")</td><td class="@Css(r.Approved)">@r.Status</td><td>@r.Note</td>
+                    </tr>
+                }</tbody></table>
+            }
+            </div>
+        </section>
+    }
+    <footer>همه پردازش روی همین رایانه انجام می‌شود. محل دیتابیس: <span dir="ltr">@Store.DbPath</span></footer>
+</main>
+
+@code {
+    string? _folder, _start, _end, _error, _at;
+    List<Person>? _people;
+    List<string> _problems = [];
+    List<string>? _dirs;
+    int _pdfs, _tab;
+    List<Run> _runs = [];
+    long _runId;
+    List<ContractRow> _rows = [];
+    List<Unsigned> _unsigned = [];
+
+    static string Css(bool ok) => ok ? "good" : "bad";
+
+    protected override void OnInitialized()
+    {
+        Runner.Changed += OnChanged;
+        Refresh();
+        if (_runs.Count > 0) (_folder, _start, _end) = (_runs[0].Folder, _runs[0].Start, _runs[0].End);
+    }
+
+    void Refresh()
+    {
+        _runs = Store.Runs();
+        if (_runs.Count > 0) Show(_runs[0].Id);
+    }
+
+    void Show(long id) => (_runId, _rows, _unsigned) = (id, Store.Contracts(id), Store.Unsigned(id));
+
+    void OnChanged() => _ = InvokeAsync(() =>
+    {
+        if (!Runner.Busy) Refresh();
+        StateHasChanged();
+    });
+
+    void Browse(string? dir)
+    {
+        try
+        {
+            _at = Directory.Exists(dir) ? dir : null;
+            _dirs = _at == null ? [.. DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => d.Name), Environment.GetFolderPath(Environment.SpecialFolder.Desktop), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)]
+                : [.. Directory.EnumerateDirectories(_at, "*", new EnumerationOptions()).Order()];
+            _dirs.RemoveAll(string.IsNullOrEmpty);
+            _pdfs = _at == null ? 0 : Directory.EnumerateFiles(_at, "*.pdf").Count();
+            _error = null;
+        }
+        catch (Exception e) { _error = e.Message; }
+    }
+
+    async Task LoadRoster(InputFileChangeEventArgs e)
+    {
+        (_people, _problems, _error) = (null, [], null);
+        try
+        {
+            using var ms = new MemoryStream();
+            await e.File.OpenReadStream(50_000_000).CopyToAsync(ms);
+            ms.Position = 0;
+            (_people, _problems) = ExcelFiles.ReadRoster(ms);
+        }
+        catch (Exception x) { _error = "فایل اکسل خوانده نشد: " + x.Message; }
+    }
+
+    void Start()
+    {
+        string? s = PersianText.ParseDate(_start), e = PersianText.ParseDate(_end), dir = _folder?.Trim().Trim('"');
+        _error = !Directory.Exists(dir) ? "پوشه قراردادها پیدا نشد."
+            : s == null || e == null ? "تاریخ شروع و پایان دوره را مثل 1403/10/01 وارد کنید."
+            : string.CompareOrdinal(s, e) > 0 ? "پایان دوره قبل از شروع آن است." : null;
+        if (_error != null) return;
+        (_folder, _start, _end) = (dir, s, e);
+        _ = Runner.Run(dir!, s!, e!, _people);
+    }
+
+    public void Dispose() => Runner.Changed -= OnChanged;
+}
