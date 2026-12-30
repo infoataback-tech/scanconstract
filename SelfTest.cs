@@ -51,6 +51,14 @@ public static class SelfTest
         Is(Checker.Check("/x", a, [P(1, a, s, e)], s, e, new Dictionary<string, Person>()).Approved, false, "not on roster");
         Is(Checker.Split(null, [P(1, a), P(2), P(3, b), P(4)]).Count, 2, "combined file");
 
+        ScanName J(string path, bool sure, params PageInfo[] p) => Renamer.Judge(path, [.. p.Select(x => x with { Confirmed = sure })]);
+        Is(J("/x/scan1.pdf", true, P(1, a, s, e), P(2)).Go, true, "rename: clear id");
+        Is(J("/x/scan1.pdf", false, P(1, a, s, e)).Go, false, "rename: the two readings differ");
+        Is(J($"/x/{b}.pdf", true, P(1, a, s, e)).Go, false, "rename: name is another person's id");
+        Is(J("/x/scan1.pdf", true, P(1, a, s, e), P(2, null, s, e)).Go, false, "rename: second contract with an unread id");
+        Is(J("/x/scan1.pdf", true, P(1, "0123456780", s, e)).Go, false, "rename: bad checksum");
+        Is(J($"/x/{a}-2.pdf", true, P(1, a, s, e)).Go, false, "rename: already named");
+
         var rows = new List<ContractRow> { C(a, P(1, a, s, e)), C(a, P(1, a, s, e)) };
         Checker.MarkDuplicates(rows);
         Is(rows.Any(r => r.Approved), false, "duplicates");
@@ -82,6 +90,17 @@ public static class SelfTest
         Is(rep.Worksheet(2).Cell(2, 2).GetString(), b, "report unsigned");
         using var noList = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0] with { People = 0 }, rows, [])));
         Is(noList.Worksheet(3).CellsUsed().Any(c => c.GetString() == "لیست پرسنل داده نشده"), true, "no staff list is not zero unsigned");
+        string F(string n) { var f = Path.Combine(dir.FullName, n); File.WriteAllText(f, n); return f; }
+        ScanName[] scans = [new() { Path = F("one.pdf"), Id = a, Go = true }, new() { Path = F("two.PDF"), Id = a, Go = true }, new() { Path = F("three.pdf"), Id = b }];
+        F(a + ".pdf");
+        rows[0].Path = scans[0].Path;
+        long moved = store.Save(s, e, "/x", 2, "", rows, []);
+        Is(Renamer.Apply(store, scans), 2, "rename: only the chosen files");
+        Is(string.Join(',', Directory.GetFiles(dir.FullName, "*.*").Select(f => Path.GetFileName(f).ToLower()).Where(f => f.EndsWith("pdf")).Order(StringComparer.Ordinal)), $"{a}-2.pdf,{a}-3.pdf,{a}.pdf,three.pdf", "rename: nothing overwritten");
+        Is(store.Contracts(moved)[0].File, a + "-2.pdf", "rename: saved check follows the file");
+        Is(Renamer.Undo(store).Back, 2, "rename: undo");
+        Is(File.ReadAllText(Path.Combine(dir.FullName, "one.pdf")) + store.Contracts(moved)[0].File + store.LastRenames().Count, "one.pdfone.pdf0", "rename: names are back");
+        store.Delete(moved);
         store.Delete(id);
         Is(store.Runs().Count + store.Contracts(id).Count + store.Unsigned(id).Count, 0, "delete removes the check and its rows");
 

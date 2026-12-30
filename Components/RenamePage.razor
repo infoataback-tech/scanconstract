@@ -1,0 +1,120 @@
+@implements IDisposable
+@inject Runner Runner
+@inject Store Store
+@inject Desktop Desktop
+
+<div class="head">
+    <div><h1>تغییر نام اسکن‌ها به کد ملی</h1><p>کد ملی از داخل هر اسکن خوانده می‌شود. تا دکمه تغییر نام را نزنید، هیچ فایلی عوض نمی‌شود.</p></div>
+</div>
+<div class="card" style="margin-bottom:16px">
+    <label class="big" for="scans">پوشه اسکن‌ها</label>
+    <div class="row">
+        <input class="in path" id="scans" dir="ltr" @bind="_folder" placeholder="C:\Scans" />
+        <button type="button" class="btn" @onclick="Pick">انتخاب پوشه</button>
+        <button type="button" class="btn go" disabled="@Runner.Busy" @onclick="Read">خواندن کد ملی</button>
+    </div>
+</div>
+@if (Runner.Busy)
+{
+    <div class="act" style="margin-bottom:16px">
+        <progress max="@Math.Max(1, Runner.Total)" value="@Runner.Done" aria-label="پیشرفت"></progress><span>@Runner.Done از @Runner.Total صفحه</span>
+        <button type="button" class="btn" @onclick="Runner.Cancel">توقف</button>
+    </div>
+}
+@if ((_error ?? (Runner.Naming ? Runner.Message : null)) is { } err) { <p class="note" role="alert" style="margin-bottom:16px">@err</p> }
+@if (_info != null) { <p class="good" role="status" style="margin-bottom:12px">@_info</p> }
+
+@if (!Runner.Busy)
+{
+    var plan = Renamer.Plan(Runner.Names ?? []).ToDictionary(p => p.Scan, p => Path.GetFileName(p.To));
+    <div class="act" style="margin-bottom:16px">
+        @if (Runner.Names != null)
+        {
+            <button type="button" class="btn go" disabled="@(plan.Count == 0)" @onclick="Rename">تغییر نام @plan.Count فایل</button>
+            <span>@Runner.Names.Count فایل در پوشه، @Runner.Names.Count(s => !s.Go && !s.Done) فایل بدون تغییر</span>
+        }
+        @if (_undo > 0) { <button type="button" class="btn" @onclick="Undo">برگرداندن آخرین تغییر نام (@_undo فایل)</button> }
+    </div>
+    @if (Runner.Names != null)
+    {
+        <div class="card table">
+            <table><thead><tr><th>تغییر</th><th>نام فعلی</th><th>کد ملی</th><th>نام تازه</th><th>توضیحات</th></tr></thead>
+            <tbody>@foreach (var s in Runner.Names)
+            {
+                <tr @key="s">
+                    <td><input type="checkbox" aria-label="تغییر نام @Path.GetFileName(s.Path)" @bind="s.Go" disabled="@(s.Done || !PersianText.IsNationalId(s.Id))" /></td>
+                    <td><button type="button" class="link path" dir="ltr" title="@s.Path" @onclick="() => Open(s)">@Path.GetFileName(s.Path)</button></td>
+                    <td><input class="in id" dir="ltr" aria-label="کد ملی @Path.GetFileName(s.Path)" value="@s.Id" disabled="@s.Done" @onchange="e => s.SetId(e.Value?.ToString())" /></td>
+                    <td class="path" dir="ltr">@plan.GetValueOrDefault(s)</td>
+                    <td>@if (s.Done) { <span class="tag ok">@s.Note</span> } else if (s.Note != "") { <span class="@(s.Go ? "" : "warned")">@s.Note</span> }
+                        @if (plan.TryGetValue(s, out var to) && Path.GetFileNameWithoutExtension(to) != s.Id) { <span class="warned">فایل دیگری با همین کد ملی هست</span> }</td>
+                </tr>
+            }</tbody></table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public string? Folder { get; set; }
+    string? _folder, _error, _info;
+    int _undo;
+
+    protected override void OnInitialized()
+    {
+        _folder = Folder;
+        _undo = Store.LastRenames().Count;
+        Runner.Changed += OnChanged;
+    }
+
+    void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    async Task Pick() => _folder = await Desktop.PickFolder(_folder) ?? _folder;
+
+    void Read()
+    {
+        (_error, _info) = (null, null);
+        var dir = _folder?.Trim().Trim('"');
+        if (Directory.Exists(dir)) _ = Runner.ReadNames(dir);
+        else _error = "پوشه اسکن‌ها پیدا نشد.";
+    }
+
+    void Open(ScanName s)
+    {
+        _error = null;
+        try { Desktop.Open(s.Path); }
+        catch (Exception e) { _error = "فایل باز نشد: " + e.Message; }
+    }
+
+    async Task Rename()
+    {
+        var scans = Runner.Names!;
+        int n = Renamer.Plan(scans).Count;
+        if (!await Desktop.Confirm($"نام {n} فایل در پوشه به کد ملی تغییر کند؟\nبعد از آن می‌توانید نام‌های قبلی را برگردانید.")) return;
+        (_error, _info) = (null, null);
+        try
+        {
+            int done = Renamer.Apply(Store, scans);
+            _info = $"نام {done} فایل تغییر کرد.";
+            if (done < n) _error = $"نام {n - done} فایل تغییر نکرد؛ دلیل در ستون توضیحات است.";
+        }
+        catch (Exception e) { _error = "تغییر نام کامل نشد: " + e.Message; }
+        _undo = Store.LastRenames().Count;
+    }
+
+    async Task Undo()
+    {
+        if (!await Desktop.Confirm($"نام قبلی {_undo} فایل برگردد؟")) return;
+        (_error, _info) = (null, null);
+        try
+        {
+            var (back, failed) = Renamer.Undo(Store);
+            _info = $"نام قبلی {back} فایل برگشت.";
+            if (failed.Count > 0) _error = "برنگشت: " + string.Join("؛ ", failed);
+        }
+        catch (Exception e) { _error = "برگرداندن کامل نشد: " + e.Message; }
+        Runner.ForgetNames();
+        _undo = Store.LastRenames().Count;
+    }
+
+    public void Dispose() => Runner.Changed -= OnChanged;
+}
