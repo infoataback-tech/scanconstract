@@ -6,7 +6,7 @@
 <div class="shell">
     <nav class="side">
         <div class="brand"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 14l2.2 2.2L15.5 12" /></svg></span>کنترل قراردادها</div>
-        <button type="button" aria-current="@(_runId == 0 ? "page" : null)" @onclick="() => _runId = 0">
+        <button type="button" aria-current="@(_runId == 0 ? "page" : null)" @onclick="New">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             <span>بررسی جدید @if (Runner.Busy) { <small>@Runner.Done از @Runner.Total صفحه</small> }</span>
         </button>
@@ -15,7 +15,7 @@
             @foreach (var (r, i) in _runs.Select((r, i) => (r, i)))
             {
                 <li @key="r.Id" style="--n:@Math.Min(i, 8)"><button type="button" aria-current="@(_runId == r.Id ? "page" : null)" @onclick="() => Show(r.Id)">
-                    <span>@r.Start تا @r.End<small>انجام: @r.CreatedAt</small></span></button></li>
+                    <span>@if (r.Note != "") { <span class="where">@r.Note</span> }@r.Start تا @r.End<small>انجام: @r.CreatedAt</small></span></button></li>
             }
         </ul>
         <small class="foot">همه چیز روی همین رایانه می‌ماند. نتیجه‌ها در فایل @Path.GetFileName(Store.DbPath) کنار برنامه است.</small>
@@ -43,8 +43,10 @@
                     <div class="row">
                         <input class="in" id="folder" dir="ltr" @bind="_folder" placeholder="C:\Contracts" />
                         <button type="button" class="btn" @onclick="PickFolder">انتخاب پوشه</button>
+                        <button type="button" class="btn" @onclick="SaveFolderList">خروجی اکسل محتویات پوشه</button>
                     </div>
-                    <small>نام هر فایل PDF باید کد ملی شخص باشد.</small>
+                    <small>نام هر فایل PDF باید کد ملی شخص باشد. خروجی محتویات، کد ملی را از نام فایل‌ها می‌نویسد و اسکن‌ها را بررسی نمی‌کند.</small>
+                    @if (_saved != null) { <p class="good" role="status">ذخیره شد: <bdi class="path" dir="ltr">@_saved</bdi></p> }
                 </div>
                 <div class="card">
                     <h2>دوره قرارداد</h2>
@@ -52,6 +54,8 @@
                         <div><label for="start">شروع</label><input class="in" id="start" dir="ltr" @bind="_start" placeholder="1403/10/01" /></div>
                         <div><label for="end">پایان</label><input class="in" id="end" dir="ltr" @bind="_end" placeholder="1403/12/30" /></div>
                     </div>
+                    <label for="note" style="margin-top:10px">توضیحات (شعبه و کارگاه)</label>
+                    <input class="in text" id="note" maxlength="200" @bind="_note" placeholder="مثلا شعبه اهواز، کارگاه ۲" />
                     <small>برای همکار تازه‌استخدام، شروع قرارداد با تاریخ استخدام مقایسه می‌شود.</small>
                 </div>
                 <div class="card">
@@ -77,8 +81,9 @@
     {
         <div class="pg" @key="_runId">
             <div class="head">
-                <div><h1>@run.Start تا @run.End</h1><small class="path" dir="ltr">@run.Folder</small></div>
-                <button type="button" class="btn go" @onclick="SaveReport">ذخیره خروجی اکسل</button>
+                <div><h1>@run.Start تا @run.End</h1>@if (run.Note != "") { <h2>@run.Note</h2> }<small class="path" dir="ltr">@run.Folder</small></div>
+                <div class="row"><button type="button" class="btn danger" @onclick="Delete">حذف بررسی</button>
+                    <button type="button" class="btn go" @onclick="SaveReport">ذخیره خروجی اکسل</button></div>
             </div>
             @if (_error != null) { <p class="note" role="alert" style="margin-bottom:16px">@_error</p> }
             @if (_saved != null) { <p class="good" role="status" style="margin-bottom:12px">ذخیره شد: <bdi class="path" dir="ltr">@_saved</bdi></p> }
@@ -116,7 +121,7 @@
 </div>
 
 @code {
-    string? _folder, _start, _end, _error, _saved, _rosterFile;
+    string? _folder, _start, _end, _note, _error, _saved, _rosterFile;
     List<Person>? _people;
     List<string> _problems = [];
     int _tab;
@@ -135,12 +140,15 @@
         if (_runs.Count > 0) (_folder, _start, _end) = (_runs[0].Folder, _runs[0].Start, _runs[0].End);
     }
 
+    void New() => (_runId, _saved, _error) = (0, null, null);
+
     void Show(long id) => (_runId, _rows, _unsigned, _saved, _error, _tab) = (id, Store.Contracts(id), Store.Unsigned(id), null, null, 0);
 
     void OnChanged() => _ = InvokeAsync(() =>
     {
         if (!Runner.Busy && Runner.Message == null)
         {
+            _note = null;                               // belongs to the finished check only
             _runs = Store.Runs();
             Show(_runs[0].Id);
         }
@@ -165,10 +173,29 @@
 
     async Task SaveTemplate() => await Save("نمونه لیست پرسنل.xlsx", ExcelFiles.RosterTemplate);
 
+    string? Folder => _folder?.Trim().Trim('"');
+
+    async Task SaveFolderList()
+    {
+        _saved = null;
+        if (!Directory.Exists(Folder)) { _error = "پوشه قراردادها پیدا نشد."; return; }
+        _saved = await Save($"محتویات پوشه {new DirectoryInfo(Folder).Name.Replace(":\\", "")}.xlsx", () => ExcelFiles.FolderList(Folder, Runner.Files(Folder)));
+    }
+
+    async Task Delete()
+    {
+        var run = _runs.First(r => r.Id == _runId);
+        if (!await Desktop.Confirm($"بررسی {(run.Note == "" ? "" : $"«{run.Note}» ")}دوره {run.Start} تا {run.End} با {_rows.Count} قرارداد از برنامه حذف شود؟ این کار برگشت ندارد.\nفایل‌های PDF و اکسل حذف نمی‌شوند.")) return;
+        try { Store.Delete(run.Id); }
+        catch (Exception e) { _error = "بررسی حذف نشد: " + e.Message; return; }
+        _runs = Store.Runs();
+        New();
+    }
+
     async Task SaveReport()
     {
         var run = _runs.First(r => r.Id == _runId);
-        _saved = await Save($"نتیجه قراردادها {run.Start.Replace('/', '-')} تا {run.End.Replace('/', '-')}.xlsx", () => ExcelFiles.Report(run, _rows, _unsigned));
+        _saved = await Save($"{("نتیجه قراردادها " + string.Concat(run.Note.Take(60).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c))).Trim()} {run.Start.Replace('/', '-')} تا {run.End.Replace('/', '-')}.xlsx", () => ExcelFiles.Report(run, _rows, _unsigned));
     }
 
     async Task<string?> Save(string name, Func<byte[]> content)
@@ -187,13 +214,13 @@
 
     void Start()
     {
-        string? s = PersianText.ParseDate(_start), e = PersianText.ParseDate(_end), dir = _folder?.Trim().Trim('"');
+        string? s = PersianText.ParseDate(_start), e = PersianText.ParseDate(_end), dir = Folder;
         _error = !Directory.Exists(dir) ? "پوشه قراردادها پیدا نشد."
             : s == null || e == null ? "تاریخ شروع و پایان دوره را مثل 1403/10/01 وارد کنید."
             : string.CompareOrdinal(s, e) > 0 ? "پایان دوره قبل از شروع آن است." : null;
         if (_error != null) return;
         (_folder, _start, _end) = (dir, s, e);
-        _ = Runner.Run(dir!, s!, e!, _people);
+        _ = Runner.Run(dir!, s!, e!, _note?.Trim() ?? "", _people);
     }
 
     public void Dispose() => Runner.Changed -= OnChanged;

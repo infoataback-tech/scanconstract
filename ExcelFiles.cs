@@ -82,10 +82,28 @@ public static class ExcelFiles
 
         ws = Sheet(wb, "خلاصه", "عنوان", "مقدار");
         n = 1;
-        foreach (var (k, v) in new (string, object)[] { ("شروع دوره", run.Start), ("پایان دوره", run.End), ("پوشه", run.Folder), ("تعداد پرسنل", run.People),
+        foreach (var (k, v) in new (string, object)[] { ("توضیحات (شعبه و کارگاه)", run.Note), ("شروع دوره", run.Start), ("پایان دوره", run.End), ("پوشه", run.Folder), ("تعداد پرسنل", run.People),
             ("تعداد قرارداد", rows.Count), ("تایید", rows.Count(r => r.Approved)), ("نیاز به بازبینی", rows.Count(r => !r.Approved)), ("امضا نکرده‌ها", run.People == 0 ? "لیست پرسنل داده نشده" : unsigned.Count) })
             Fill(ws, ++n, [k, v]);
         Finish(ws, n, 2);
+        return Save(wb);
+    }
+
+    /// The files of a folder with the national ID from each name; the scans themselves are not read.
+    public static byte[] FolderList(string folder, List<string> files)
+    {
+        using var wb = new XLWorkbook();
+        var ws = Sheet(wb, "محتویات پوشه", "ردیف", "کد ملی", "نام فایل", "زیرپوشه", "توضیحات");
+        var ids = files.Select(PersianText.IdFromFileName).ToList();
+        var count = ids.OfType<string>().CountBy(id => id).ToDictionary();
+        for (int i = 0; i < files.Count; i++)
+        {
+            var id = ids[i];
+            var note = id == null ? "نام فایل کد ملی نیست" : !PersianText.IsNationalId(id) ? "کد ملی معتبر نیست" : count[id] > 1 ? "کد ملی تکراری" : "";
+            Fill(ws, i + 2, [i + 1, id, Path.GetFileName(files[i]), Path.GetDirectoryName(Path.GetRelativePath(folder, files[i])), note]);
+            if (note != "") ws.Range(i + 2, 1, i + 2, 5).Style.Fill.BackgroundColor = Yellow;
+        }
+        Finish(ws, files.Count + 1, 5);
         return Save(wb);
     }
 

@@ -17,14 +17,14 @@ public class Runner(Store store)
 
     public void Cancel() => _cts?.Cancel();
 
-    public async Task Run(string folder, string start, string end, List<Person>? people)
+    public async Task Run(string folder, string start, string end, string note, List<Person>? people)
     {
         var cts = new CancellationTokenSource();
         if (Interlocked.CompareExchange(ref _cts, cts, null) != null) return;
         (Done, Total, Message) = (0, 0, null);
         try
         {
-            LastRunId = await Task.Run(() => Work(folder, start, end, people, cts.Token));
+            LastRunId = await Task.Run(() => Work(folder, start, end, note, people, cts.Token));
         }
         catch (OperationCanceledException) { Message = "بررسی متوقف شد و چیزی ذخیره نشد."; }
         catch (Exception e) { Message = "خطا: " + e.Message; }
@@ -35,13 +35,19 @@ public class Runner(Store store)
         }
     }
 
-    long Work(string folder, string start, string end, List<Person>? people, CancellationToken stop)
+    /// PDFs and pictures in the folder and its subfolders.
+    public static List<string> Files(string folder)
     {
-        var roster = people?.ToDictionary(p => p.NationalId);
         var files = Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
             .Where(f => Path.GetExtension(f).ToLowerInvariant() is var x && (x == ".pdf" || Images.Contains(x))).Order().ToList();
         if (files.Count == 0) throw new InvalidOperationException("در این پوشه فایل PDF پیدا نشد.");
+        return files;
+    }
 
+    long Work(string folder, string start, string end, string note, List<Person>? people, CancellationToken stop)
+    {
+        var roster = people?.ToDictionary(p => p.NationalId);
+        var files = Files(folder);
         var errors = new ConcurrentDictionary<string, string>();
         var jobs = new List<(string File, int Page)>();
         foreach (var f in files)
@@ -78,6 +84,6 @@ public class Runner(Store store)
             }
         }
         Checker.MarkDuplicates(rows);
-        return store.Save(start, end, folder, people?.Count ?? 0, rows, people == null ? [] : Checker.FindUnsigned(people, rows, end));
+        return store.Save(start, end, folder, people?.Count ?? 0, note, rows, people == null ? [] : Checker.FindUnsigned(people, rows, end));
     }
 }

@@ -74,13 +74,31 @@ public static class SelfTest
 
         var dir = Directory.CreateTempSubdirectory();
         var store = new Store(Path.Combine(dir.FullName, "contracts.db"));
-        long id = store.Save(s, e, "/x", 2, rows, un);
+        long id = store.Save(s, e, "/x", 2, "شعبه ۱", rows, un);
+        Is(store.Runs()[0].Note, "شعبه ۱", "note round trip");
         Is(store.Contracts(id)[0].Note, rows[0].Note, "db round trip");
         using var rep = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0], store.Contracts(id), store.Unsigned(id))));
         Is(rep.Worksheet(1).Cell(2, 15).GetString(), "نیاز به بازبینی", "report status");
         Is(rep.Worksheet(2).Cell(2, 2).GetString(), b, "report unsigned");
         using var noList = new XLWorkbook(new MemoryStream(ExcelFiles.Report(store.Runs()[0] with { People = 0 }, rows, [])));
         Is(noList.Worksheet(3).CellsUsed().Any(c => c.GetString() == "لیست پرسنل داده نشده"), true, "no staff list is not zero unsigned");
+        store.Delete(id);
+        Is(store.Runs().Count + store.Contracts(id).Count + store.Unsigned(id).Count, 0, "delete removes the check and its rows");
+
+        var old = Path.Combine(dir.FullName, "old.db");         // as made by 1.1
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={old}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "create table runs(id integer primary key, created_at text not null, start text not null, end text not null, folder text not null, people integer not null); insert into runs values(1,'x','1402/10/01','1402/12/29','/x',0)";
+            cmd.ExecuteNonQuery();
+        }
+        _ = new Store(old);
+        Is(new Store(old).Runs()[0].Note, "", "older database is upgraded once");
+
+        using var list = new XLWorkbook(new MemoryStream(ExcelFiles.FolderList("/x", ["/x/0123456789.pdf", "/x/شعبه/98765 43202.pdf", "/x/1234567890.pdf", "/x/a/0123456789.pdf", "/x/9876543202.pdf"])));
+        Is(string.Join('|', list.Worksheet(1).RowsUsed().Skip(1).Select(r => $"{r.Cell(2).GetString()} {r.Cell(4).GetString()} {r.Cell(5).GetString()}")),
+            $"{a}  کد ملی تکراری| شعبه نام فایل کد ملی نیست|1234567890  کد ملی معتبر نیست|{a} a کد ملی تکراری|{b}  ", "folder list");
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         dir.Delete(true);
 

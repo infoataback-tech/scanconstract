@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace ContractCheck;
 
-public record Run(long Id, string CreatedAt, string Start, string End, string Folder, int People);
+public record Run(long Id, string CreatedAt, string Start, string End, string Folder, int People, string Note);
 
 public class Store
 {
@@ -26,6 +26,9 @@ public class Store
             create table if not exists unsigned(run_id integer not null references runs on delete cascade, national_id text not null, name text not null, hire_date text, state text not null);
             create index if not exists unsigned_run on unsigned(run_id);
             """);
+        // databases made before 1.2 have no note
+        if (Query(c, "select count(*) from pragma_table_info('runs') where name='note'", r => r.GetInt32(0))[0] == 0)
+            Exec(c, "alter table runs add column note text not null default ''");
     }
 
     SqliteConnection Open()
@@ -60,13 +63,13 @@ public class Store
 
     static string? Str(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
 
-    public long Save(string start, string end, string folder, int people, List<ContractRow> rows, List<Unsigned> unsigned)
+    public long Save(string start, string end, string folder, int people, string note, List<ContractRow> rows, List<Unsigned> unsigned)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
         var now = DateTime.Now;
-        long id = Query(c, "insert into runs(created_at,start,end,folder,people) values($1,$2,$3,$4,$5) returning id", r => r.GetInt64(0),
-            $"{PersianText.FromGregorian(now)} {now:HH:mm}", start, end, folder, people)[0];
+        long id = Query(c, "insert into runs(created_at,start,end,folder,people,note) values($1,$2,$3,$4,$5,$6) returning id", r => r.GetInt64(0),
+            $"{PersianText.FromGregorian(now)} {now:HH:mm}", start, end, folder, people, note)[0];
         foreach (var r in rows)
             Exec(c, "insert into contracts(run_id,path,pages,file_id,doc_id,name,hire_date,start,end,expected_start,expected_end,id_ok,period_ok,signed,note) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
                 id, r.Path, r.Pages, r.FileId, r.DocId, r.Name, r.HireDate, r.Start, r.End, r.ExpectedStart, r.ExpectedEnd, r.IdOk, r.PeriodOk, r.Signed, r.Note);
@@ -79,8 +82,15 @@ public class Store
     public List<Run> Runs()
     {
         using var c = Open();
-        return Query(c, "select id,created_at,start,end,folder,people from runs order by id desc",
-            r => new Run(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5)));
+        return Query(c, "select id,created_at,start,end,folder,people,note from runs order by id desc",
+            r => new Run(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), r.GetString(6)));
+    }
+
+    /// Deletes the check with its contract and unsigned rows (on delete cascade).
+    public void Delete(long runId)
+    {
+        using var c = Open();
+        Exec(c, "delete from runs where id=$1", runId);
     }
 
     public List<ContractRow> Contracts(long runId)
