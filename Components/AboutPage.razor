@@ -1,0 +1,61 @@
+@inject Runner Runner
+@inject Updater Updater
+@inject Desktop Desktop
+
+<div class="head"><div><h1>کنترل قراردادها</h1><p>قراردادهای اسکن‌شده را روی همین رایانه می‌خواند و کنترل می‌کند.</p></div></div>
+<div class="about">
+    <section class="card">
+        <h2>به‌روزرسانی</h2>
+        <dl><dt>نسخه</dt><dd dir="ltr">@Version</dd></dl>
+        <button type="button" class="btn go" disabled="@(_working || _installed)" @onclick="Update">@(_next == null ? "بررسی نسخه تازه" : "دانلود و نصب نسخه " + _next)</button>
+        @if (_message != null) { <p role="status">@_message</p> }
+        @if (_error != null) { <p class="note" role="alert">@_error</p> }
+        <small>فقط با این دکمه به گیت‌هاب وصل می‌شود. نتیجه‌های قبلی در contracts.db می‌مانند.</small>
+    </section>
+    <section class="card">
+        <h2>درباره برنامه‌نویس</h2>
+        <dl>
+            <dt>برنامه‌نویس</dt><dd dir="ltr">chobakk</dd>
+            <dt>نام</dt><dd dir="ltr">Mostafa Davoodi</dd>
+            <dt>ایمیل</dt><dd dir="ltr"><a href="mailto:chobakk72@gmail.com">chobakk72@gmail.com</a></dd>
+            <dt>تلفن</dt><dd dir="ltr">+989035585175</dd>
+        </dl>
+    </section>
+</div>
+
+@code {
+    public static readonly Version Version = new(typeof(AboutPage).Assembly.GetName().Version!.ToString(3));
+
+    static bool _installed;     // the exe is already replaced, only this window is still the old one
+    string? _next, _message = _installed ? Restart : null, _error;
+    bool _working;
+    const string Restart = "نسخه تازه نصب شد. بعد از پایان کار، برنامه را ببندید و دوباره باز کنید.";
+
+    async Task Update()
+    {
+        (_error, _working) = (null, true);
+        try
+        {
+            if (_next == null)
+            {
+                _message = "در حال بررسی گیت‌هاب…";
+                _next = await Updater.Find();
+                _message = _next == null ? "همین نسخه تازه‌ترین است." : "برنامه بعد از نصب بسته و دوباره باز می‌شود.";
+            }
+            else if (Runner.Busy) _message = "اول صبر کنید تا خواندن اسکن‌ها تمام شود.";
+            else
+            {
+                _message = "در حال دانلود. برنامه را نبندید…";
+                await Updater.Install();
+                _installed = true;
+                _message = Restart;
+                if (Runner.Busy) return;
+                try { Updater.Restart(); }
+                catch { _installed = false; throw; }
+                Desktop.Close();
+            }
+        }
+        catch (Exception e) { (_message, _error) = (null, "به‌روزرسانی انجام نشد و برنامه فعلی سر جایش است. " + Updater.Explain(e)); }
+        finally { _working = false; }
+    }
+}
