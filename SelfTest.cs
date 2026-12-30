@@ -132,10 +132,21 @@ public static class SelfTest
         return _failed;
     }
 
+    /// The first download breaks after one byte.
     class FakeGitHub(string json, byte[] file) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken _) =>
-            Task.FromResult(new HttpResponseMessage { Content = q.RequestUri!.Host == "api.github.com" ? new StringContent(json) : new ByteArrayContent(file) });
+        bool _broken;
+        class Cut(byte[] start) : MemoryStream(start)
+        {
+            public override ValueTask<int> ReadAsync(Memory<byte> to, CancellationToken stop = default) => Position == Length ? throw new IOException("cut") : base.ReadAsync(to, stop);
+        }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken _)
+        {
+            if (q.RequestUri!.Host == "api.github.com") return Task.FromResult(new HttpResponseMessage { Content = new StringContent(json) });
+            if (!_broken) { _broken = true; return Task.FromResult(new HttpResponseMessage { Content = new StreamContent(new Cut(file[..1])) }); }
+            var from = (int)(q.Headers.Range?.Ranges.Single().From ?? 0);
+            return Task.FromResult(new HttpResponseMessage(from > 0 ? System.Net.HttpStatusCode.PartialContent : System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(file[from..]) });
+        }
     }
 
     static async Task Update(string dir)
