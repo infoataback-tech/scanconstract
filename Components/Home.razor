@@ -8,7 +8,11 @@
         <div class="brand"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 14l2.2 2.2L15.5 12" /></svg></span>کنترل قراردادها</div>
         <button type="button" aria-current="@(_runId == 0 ? "page" : null)" @onclick="New">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            <span>بررسی جدید @if (Runner.Busy) { <small>@Runner.Done از @Runner.Total صفحه</small> }</span>
+            <span>بررسی جدید @if (Runner.Busy && !Runner.Naming) { <small>@Runner.Done از @Runner.Total صفحه</small> }</span>
+        </button>
+        <button type="button" aria-current="@(_runId == -1 ? "page" : null)" @onclick="() => { New(); _runId = -1; }">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
+            <span>تغییر نام اسکن‌ها @if (Runner.Busy && Runner.Naming) { <small>@Runner.Done از @Runner.Total صفحه</small> }</span>
         </button>
         @if (_runs.Count > 0) { <h2>بررسی‌های انجام‌شده</h2> }
         <ul class="runs">
@@ -72,11 +76,12 @@
                         <button type="button" class="btn" @onclick="Runner.Cancel">توقف</button>
                     }
                     else { <button type="button" class="btn go" @onclick="Start">شروع بررسی</button> }
-                    @if ((_error ?? Runner.Message) is { } err) { <span class="note" role="alert">@err</span> }
+                    @if ((_error ?? (Runner.Naming ? null : Runner.Message)) is { } err) { <span class="note" role="alert">@err</span> }
                 </div>
             </section>
         </div>
     }
+    else if (_runId == -1) { <div class="pg" @key="-1"><RenamePage Folder="@Folder" /></div> }
     else if (_runs.First(r => r.Id == _runId) is var run)
     {
         <div class="pg" @key="_runId">
@@ -146,7 +151,7 @@
 
     void OnChanged() => _ = InvokeAsync(() =>
     {
-        if (!Runner.Busy && Runner.Message == null)
+        if (!Runner.Busy && Runner.Message == null && !Runner.Naming)
         {
             _note = null;                               // belongs to the finished check only
             _runs = Store.Runs();

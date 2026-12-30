@@ -10,8 +10,8 @@ namespace ContractCheck;
 
 public enum Ink { NoLabel, Missing, Signed }
 
-/// What one page says. Id is the number printed after «کد ملی»; Ids are all valid national IDs on the page.
-public record PageInfo(int Page, string? Id, HashSet<string> Ids, string? Start, string? End, Ink Signature);
+/// Confirmed: both models read the same Id (only looked at when asked). What one page says. Id is the number printed after «کد ملی»; Ids are all valid national IDs on the page.
+public record PageInfo(int Page, string? Id, HashSet<string> Ids, string? Start, string? End, Ink Signature, bool Confirmed = false);
 
 public sealed class PageReader : IDisposable
 {
@@ -50,19 +50,18 @@ public sealed class PageReader : IDisposable
         return Conversion.GetPageCount(f);
     }
 
-    public PageInfo Read(string path, int page)
+    public PageInfo Read(string path, int page, bool confirm = false)
     {
         using var f = File.OpenRead(path);
         using var img = Conversion.ToImage(f, page, options: new RenderOptions(Dpi: Dpi, BackgroundColor: SKColors.White));
-        return Read(img, page + 1);
+        return Read(img, page + 1, confirm);
     }
 
-    PageInfo Read(SKBitmap img, int page)
+    PageInfo Read(SKBitmap img, int page, bool confirm)
     {
         int w = img.Width, h = img.Height;
         var px = img.Pixels;
-        var gray = new byte[w * h];
-        for (int i = 0; i < gray.Length; i++) gray[i] = (byte)((px[i].Red * 77 + px[i].Green * 150 + px[i].Blue * 29) >> 8);
+        var gray = Array.ConvertAll(px, p => (byte)((p.Red * 77 + p.Green * 150 + p.Blue * 29) >> 8));
 
         // Other ink levels join faint strokes (0.9) or split touching digits (0.7).
         var (start, end) = new[] { 0.82, 0.9, 0.7 }.Select(level => FindPeriod(DateReader.Read(gray, w, h, level))).FirstOrDefault(p => p.Start != null);
@@ -75,9 +74,11 @@ public sealed class PageReader : IDisposable
             var (id2, ids2) = FindIds(Ocr(gray, w, h, "fasb"));
             if (id == null || id2 != null && PersianText.IsNationalId(id2)) id = id2;
             ids.UnionWith(ids2);
+            confirm = false;                            // the first model did not read it
         }
+        else confirm = confirm && id != null && FindIds(Ocr(gray, w, h, "fasb")).Id == id;
 
-        return new(page, id, ids, start, end, FindSignature(words, px, gray, w, h));
+        return new(page, id, ids, start, end, FindSignature(words, px, gray, w, h), confirm);
     }
 
     List<Word> Ocr(byte[] gray, int w, int h, string model)

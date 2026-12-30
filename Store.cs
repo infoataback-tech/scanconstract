@@ -25,6 +25,7 @@ public class Store
             create index if not exists contracts_run on contracts(run_id);
             create table if not exists unsigned(run_id integer not null references runs on delete cascade, national_id text not null, name text not null, hire_date text, state text not null);
             create index if not exists unsigned_run on unsigned(run_id);
+            create table if not exists renames(id integer primary key, batch integer not null, old_path text not null, new_path text not null);
             """);
         // databases made before 1.2 have no note
         if (Query(c, "select count(*) from pragma_table_info('runs') where name='note'", r => r.GetInt32(0))[0] == 0)
@@ -110,6 +111,41 @@ public class Store
         using var c = Open();
         return Query(c, "select national_id,name,hire_date,state from unsigned where run_id=$1 order by rowid",
             r => new Unsigned(r.GetString(0), r.GetString(1), Str(r, 2), r.GetString(3)), runId);
+    }
+
+    /// Renames a file, keeps the old name for undo and points saved checks at the new one; all or nothing.
+    public void Rename(long batch, string from, string to)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, "insert into renames(batch,old_path,new_path) values($1,$2,$3)", batch, from, to);
+        Exec(c, "update contracts set path=$2 where path=$1", from, to);
+        File.Move(from, to);                                    // throws when the target exists
+        tx.Commit();
+    }
+
+    /// The newest batch that has not been put back.
+    public List<(long Id, string From, string To)> LastRenames()
+    {
+        using var c = Open();
+        return Query(c, "select id,old_path,new_path from renames where batch=(select max(batch) from renames) order by id desc",
+            r => (r.GetInt64(0), r.GetString(1), r.GetString(2)));
+    }
+
+    /// False when the renamed file is gone from its folder; the record is dropped then too.
+    public bool UndoRename(long id, string from, string to)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, "delete from renames where id=$1", id);
+        bool gone = !File.Exists(to) && Directory.Exists(Path.GetDirectoryName(to));
+        if (!gone)
+        {
+            Exec(c, "update contracts set path=$2 where path=$1", to, from);
+            File.Move(to, from);
+        }
+        tx.Commit();
+        return !gone;
     }
 
     public string? ContractPath(long id)
