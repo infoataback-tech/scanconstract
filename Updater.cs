@@ -34,7 +34,22 @@ public sealed class Updater(string repo, string asset, string exe, Version curre
         try
         {
             await using (var to = File.Create(fresh))
-            await using (var from = await http.GetStreamAsync(url)) await from.CopyToAsync(to);
+                for (var n = 1; n <= 5 && to.Length < size; n++)
+                    try
+                    {
+                        using var q = new HttpRequestMessage(HttpMethod.Get, url);
+                        if (to.Length > 0) q.Headers.Range = new(to.Length, null); // ادامه از همان جا که قطع شد
+                        using var r = await http.SendAsync(q, HttpCompletionOption.ResponseHeadersRead);
+                        r.EnsureSuccessStatusCode();
+                        if (r.StatusCode != System.Net.HttpStatusCode.PartialContent) to.SetLength(0);
+                        to.Seek(0, SeekOrigin.End);
+                        await r.Content.CopyToAsync(to);
+                    }
+                    catch (Exception e) when (e is HttpRequestException or IOException && (e.HResult & 0xFFFF) != 112) // 112: دیسک پر است
+                    {
+                        if (n == 5) throw new HttpRequestException(e.Message, e);
+                        await Task.Delay(n * 1000);
+                    }
             await using (var f = File.OpenRead(fresh))
                 if (f.Length != size || !Convert.ToHexString(await SHA256.HashDataAsync(f)).Equals(sha, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("فایل دانلودشده کامل یا سالم نیست.");
             File.Delete(old);
