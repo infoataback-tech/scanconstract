@@ -119,7 +119,20 @@ public class Desktop(Form owner)
 
     public void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 
-    public void OpenRahkaran(Uri address) => owner.BeginInvoke(() => new RahkaranWindow(address, owner.Icon).Show());
+    public void OpenRahkaran(Uri address, bool remember) => owner.BeginInvoke(() => new RahkaranWindow(address, remember, owner.Icon).Show());
+
+    public string? RahkaranAddress => RahkaranWindow.RememberedAddress;
+
+    public Task ForgetRahkaran()
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        owner.BeginInvoke(async () =>
+        {
+            try { await RahkaranWindow.Forget(); done.SetResult(); }
+            catch (Exception e) { done.SetException(e); }
+        });
+        return done.Task;
+    }
 
     public Task<bool> Confirm(string question) => Ask(() =>
         MessageBox.Show(owner, question, owner.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) == DialogResult.Yes);

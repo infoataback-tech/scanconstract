@@ -4,13 +4,18 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace ContractCheck;
 
-/// Rahkaran inside the app. The account owner signs in here; nothing of the session stays on the disk.
+/// Rahkaran inside the app. The person using it signs in here.
+/// Nothing of the session stays on the disk, unless they ask to be remembered. WebView2 then keeps the login, encrypted for this Windows user.
 class RahkaranWindow : Form
 {
+    static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ContractCheck", "Rahkaran");
+    static readonly string AddressFile = Path.Combine(Folder, "address.txt");
+    readonly bool _remember;
     readonly WebView2 _web = new() { Dock = DockStyle.Fill };
 
-    public RahkaranWindow(Uri? address, System.Drawing.Icon? icon)
+    public RahkaranWindow(Uri? address, bool remember, System.Drawing.Icon? icon)
     {
+        _remember = remember;
         (Text, Icon, WindowState) = ("راهکاران", icon, FormWindowState.Maximized);
         var save = new Button { Text = "ذخیره ساختار صفحه", Dock = DockStyle.Top, Height = 44, Enabled = false };
         save.Click += async (_, _) => await SaveStructure();
@@ -22,6 +27,7 @@ class RahkaranWindow : Form
             {
                 await Ready();
                 save.Enabled = true;
+                if (address != null && remember) await File.WriteAllTextAsync(AddressFile, address.AbsoluteUri);
                 if (address != null) _web.CoreWebView2.Navigate(address.AbsoluteUri);
             }
             catch (Exception e) { Say("راهکاران باز نشد: " + e.Message); }
@@ -31,22 +37,35 @@ class RahkaranWindow : Form
     async Task Ready()
     {
         if (_web.CoreWebView2 != null) return;
-        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ContractCheck", "Rahkaran"));
+        var env = await CoreWebView2Environment.CreateAsync(null, Folder);
         var options = env.CreateCoreWebView2ControllerOptions();
-        options.IsInPrivateModeEnabled = true;
+        options.IsInPrivateModeEnabled = !_remember;
         await _web.EnsureCoreWebView2Async(env, options);
-        _web.CoreWebView2!.Settings.IsPasswordAutosaveEnabled = false;
+        _web.CoreWebView2!.Settings.IsPasswordAutosaveEnabled = _remember;
         // A pop-up page gets the same window with the same button.
         _web.CoreWebView2.NewWindowRequested += async (_, e) =>
         {
             using var wait = e.GetDeferral();
-            var popup = new RahkaranWindow(null, Icon);
+            var popup = new RahkaranWindow(null, _remember, Icon);
             popup.Show();
             await popup.Ready();
             e.NewWindow = popup._web.CoreWebView2;
             e.Handled = true;
             popup._web.CoreWebView2.WindowCloseRequested += (_, _) => popup.Close();
         };
+    }
+
+    public static string? RememberedAddress => File.Exists(AddressFile) ? File.ReadAllText(AddressFile) : null;
+
+    /// Removes the saved login and address. Rahkaran windows are closed first, because an open one could save them again.
+    public static async Task Forget()
+    {
+        foreach (var w in Application.OpenForms.OfType<RahkaranWindow>().ToList()) w.Close();
+        using var w2 = new RahkaranWindow(null, true, null);
+        w2.CreateControl();
+        await w2.Ready();
+        await w2._web.CoreWebView2.Profile.ClearBrowsingDataAsync();
+        File.Delete(AddressFile);
     }
 
     async Task SaveStructure()
