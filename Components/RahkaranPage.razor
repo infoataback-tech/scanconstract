@@ -5,11 +5,11 @@
     <label class="big" for="address">آدرس راهکاران</label>
     <div class="row">
         <input class="in path" id="address" dir="ltr" @bind="_address" placeholder="https://" />
-        <button type="button" class="btn go" @onclick="Open">باز کردن راهکاران</button>
+        <button type="button" class="btn go" disabled="@_forgetting" @onclick="Open">باز کردن راهکاران</button>
     </div>
     <div class="row" style="margin-top:12px">
         <label class="tick"><input type="checkbox" @bind="_remember" /> مرا روی این رایانه به خاطر بسپار</label>
-        @if (_saved) { <button type="button" class="btn" @onclick="Forget">فراموش کردن ورود ذخیره‌شده</button> }
+        @if (_saved) { <button type="button" class="btn" disabled="@_forgetting" @onclick="Forget">فراموش کردن ورود ذخیره‌شده</button> }
     </div>
     @if (_info != null) { <p class="good" role="status">@_info</p> }
     @if (_error != null) { <p class="note" role="alert" style="margin-top:12px">@_error</p> }
@@ -22,7 +22,7 @@
 
 @code {
     string? _address, _error, _info;
-    bool _remember, _saved;
+    bool _remember, _saved, _forgetting;
 
     protected override void OnInitialized()
     {
@@ -32,19 +32,30 @@
 
     async Task Forget()
     {
-        (_error, _info) = (null, null);
+        (_error, _info, _forgetting) = (null, "در حال پاک کردن…", true);
         try
         {
             await Desktop.ForgetRahkaran();
             (_address, _remember, _saved, _info) = (null, false, false, "ورود ذخیره‌شده پاک شد.");
         }
-        catch (Exception e) { _error = "پاک نشد: " + e.Message; }
+        catch (Exception e) { (_info, _error) = (null, "پاک نشد: " + e.Message); }
+        finally { _forgetting = false; }
     }
 
-    void Open()
+    async Task Open()
     {
         (_error, _info) = (null, null);
-        if (Uri.TryCreate(_address?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is ("http" or "https")) { Desktop.OpenRahkaran(uri, _remember); _saved |= _remember; }
+        if (Uri.TryCreate(_address?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is ("http" or "https")) 
+        {
+            if (_saved && !_remember)       // unticked means: keep nothing
+            {
+                await Forget();
+                if (_error != null) return;
+                (_address, _info) = (uri.AbsoluteUri, null);
+            }
+            Desktop.OpenRahkaran(uri, _remember);
+            _saved = _remember;
+        }
         else _error = "آدرس کامل را وارد کنید؛ با http شروع می‌شود.";
     }
 }
