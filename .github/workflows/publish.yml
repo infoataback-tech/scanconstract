@@ -1,4 +1,5 @@
 # Uploading 69 MB from a slow connection fails, so GitHub copies the exe from the "download" branch.
+# A draft marked as pre-release stays one, so the app's update button does not offer it.
 # Before running it: make a draft release with the notes and the tag. Runs only by hand.
 name: Publish release
 run-name: Publish ${{ inputs.tag }}
@@ -11,6 +12,9 @@ on:
       sha256:
         description: SHA-256 of the tested ContractCheck.exe
         required: true
+      ref:
+        description: Branch or commit that holds the exe
+        default: download
 permissions:
   contents: write
 jobs:
@@ -22,10 +26,13 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ inputs.tag }}
       SHA256: ${{ inputs.sha256 }}
+      REF: ${{ inputs.ref }}
     steps:
       - run: |
-          curl -fsSL -o ContractCheck.exe "https://github.com/$GH_REPO/raw/download/ContractCheck.exe"
+          curl -fsSL -o ContractCheck.exe "https://github.com/$GH_REPO/raw/$REF/ContractCheck.exe"
           echo "$SHA256  ContractCheck.exe" | sha256sum --check --strict
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
           gh release upload "$TAG" ContractCheck.exe --clobber
-          gh release edit "$TAG" --draft=false --latest
+          pre=$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)
+          if [ "$pre" = true ]; then latest=false; else latest=true; fi
+          gh release edit "$TAG" --draft=false --latest=$latest
