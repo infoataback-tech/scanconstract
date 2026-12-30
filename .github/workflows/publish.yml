@@ -1,0 +1,31 @@
+# Uploading 69 MB from a slow connection fails, so GitHub copies the exe from the "download" branch.
+# Before running it: make a draft release with the notes and the tag. Runs only by hand.
+name: Publish release
+run-name: Publish ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the draft release, such as v1.3.0
+        required: true
+      sha256:
+        description: SHA-256 of the tested ContractCheck.exe
+        required: true
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      SHA256: ${{ inputs.sha256 }}
+    steps:
+      - run: |
+          curl -fsSL -o ContractCheck.exe "https://github.com/$GH_REPO/raw/download/ContractCheck.exe"
+          echo "$SHA256  ContractCheck.exe" | sha256sum --check --strict
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" ContractCheck.exe --clobber
+          gh release edit "$TAG" --draft=false --latest
