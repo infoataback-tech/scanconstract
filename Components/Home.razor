@@ -14,6 +14,10 @@
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
             <span>تغییر نام اسکن‌ها @if (Runner.Busy && Runner.Naming) { <small>@Runner.Done از @Runner.Total صفحه</small> }</span>
         </button>
+        <button type="button" aria-current="@(_runId == -3 ? "page" : null)" @onclick="() => { New(); _runId = -3; }">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.700 4.700L9.200 17a1.700 1.700 0 0 1-2.400-2.400L14 7.500" /></svg>
+            <span>پیوست به راهکاران</span>
+        </button>
         @if (_runs.Count > 0) { <h2>بررسی‌های انجام‌شده</h2> }
         <ul class="runs">
             @foreach (var (r, i) in _runs.Select((r, i) => (r, i)))
@@ -86,6 +90,7 @@
         </div>
     }
     else if (_runId == -1) { <div class="pg" @key="-1"><RenamePage Folder="@Folder" /></div> }
+    else if (_runId == -3) { <div class="pg" @key="-3"><RahkaranPage /></div> }
     else if (_runId == -2) { <div class="pg" @key="-2"><AboutPage /></div> }
     else if (_runs.First(r => r.Id == _runId) is var run)
     {

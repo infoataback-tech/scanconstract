@@ -84,6 +84,7 @@ td.bad span { padding: 2px 8px; border-radius: 7px; background: var(--badb); col
 .btn:disabled { opacity: .5; cursor: default; }
 .about { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; } .about .card { display: grid; gap: 14px; align-content: start; justify-items: start; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin: 0; } dt { color: var(--ink2); } dd { margin: 0; text-align: right; font-family: "Segoe UI", Tahoma, sans-serif; user-select: text; } dd a { color: #0b6a70; }
+.steps { margin: 16px 0 0; padding-inline-start: 22px; display: grid; gap: 8px; }
 .empty { padding: 44px 16px; text-align: center; color: var(--ink2); }
 
 @media (max-width: 1100px) { .shell { grid-template-columns: 216px minmax(0, 1fr); } .setup { grid-template-columns: minmax(0, 1fr); } .sheets { width: 190px; } .main { padding-inline: 18px; } }
