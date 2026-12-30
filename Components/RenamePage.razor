@@ -45,7 +45,7 @@
                     <td><input type="checkbox" aria-label="تغییر نام @Path.GetFileName(s.Path)" @bind="s.Go" disabled="@(s.Done || !PersianText.IsNationalId(s.Id))" /></td>
                     <td><button type="button" class="link path" dir="ltr" title="@s.Path" @onclick="() => Open(s)">@Path.GetFileName(s.Path)</button></td>
                     <td><input class="in id" dir="ltr" aria-label="کد ملی @Path.GetFileName(s.Path)" value="@s.Id" disabled="@s.Done" @onchange="e => s.SetId(e.Value?.ToString())" /></td>
-                    <td class="path" dir="ltr">@plan.GetValueOrDefault(s)</td>
+                    <td class="path n" dir="ltr">@plan.GetValueOrDefault(s)</td>
                     <td>@if (s.Done) { <span class="tag ok">@s.Note</span> } else if (s.Note != "") { <span class="@(s.Go ? "" : "warned")">@s.Note</span> }
                         @if (plan.TryGetValue(s, out var to) && Path.GetFileNameWithoutExtension(to) != s.Id) { <span class="warned">فایل دیگری با همین کد ملی هست</span> }</td>
                 </tr>
