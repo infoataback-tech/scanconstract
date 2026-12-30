@@ -90,7 +90,7 @@
         </div>
     }
     else if (_runId == -1) { <div class="pg" @key="-1"><RenamePage Folder="@Folder" /></div> }
-    else if (_runId == -3) { <div class="pg" @key="-3"><RahkaranPage /></div> }
+    else if (_runId == -3) { <div class="pg" @key="-3"><RahkaranPage Folder="@_folder" Start="@_start" End="@_end" /></div> }
     else if (_runId == -2) { <div class="pg" @key="-2"><AboutPage /></div> }
     else if (_runs.First(r => r.Id == _runId) is var run)
     {

@@ -16,7 +16,7 @@
     <!-- WindowsBase version clash inside WebView2's WPF part, which is not used -->
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.4.1</Version>
+    <Version>1.5.0</Version>
     <Product>کنترل قراردادها</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

@@ -1,4 +1,5 @@
 @inject Runner Runner
+@inject Rahkaran Rahkaran
 @inject Updater Updater
 @inject Desktop Desktop
 
@@ -42,14 +43,14 @@
                 _next = await Updater.Find();
                 _message = _next == null ? "همین نسخه تازه‌ترین است." : "برنامه بعد از نصب بسته و دوباره باز می‌شود.";
             }
-            else if (Runner.Busy) _message = "اول صبر کنید تا خواندن اسکن‌ها تمام شود.";
+            else if (Runner.Busy || Rahkaran.Busy) _message = "اول صبر کنید تا کار برنامه تمام شود.";
             else
             {
                 _message = "در حال دانلود. برنامه را نبندید…";
                 await Updater.Install();
                 _installed = true;
                 _message = Restart;
-                if (Runner.Busy) return;
+                if (Runner.Busy || Rahkaran.Busy) return;
                 try { Updater.Restart(); }
                 catch { _installed = false; throw; }
                 Desktop.Close();
