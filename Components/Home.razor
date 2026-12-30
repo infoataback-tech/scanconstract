@@ -22,6 +22,10 @@
                     <span>@if (r.Note != "") { <span class="where">@r.Note</span> }@r.Start تا @r.End<small>انجام: @r.CreatedAt</small></span></button></li>
             }
         </ul>
+        <button type="button" aria-current="@(_runId == -2 ? "page" : null)" @onclick="() => { New(); _runId = -2; }">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5M12 8h.01" /></svg>
+            <span>درباره و به‌روزرسانی</span>
+        </button>
         <small class="foot">همه چیز روی همین رایانه می‌ماند. نتیجه‌ها در فایل @Path.GetFileName(Store.DbPath) کنار برنامه است.</small>
     </nav>
 
@@ -82,6 +86,7 @@
         </div>
     }
     else if (_runId == -1) { <div class="pg" @key="-1"><RenamePage Folder="@Folder" /></div> }
+    else if (_runId == -2) { <div class="pg" @key="-2"><AboutPage /></div> }
     else if (_runs.First(r => r.Id == _runId) is var run)
     {
         <div class="pg" @key="_runId">

@@ -124,10 +124,51 @@ public static class SelfTest
         using var list = new XLWorkbook(new MemoryStream(ExcelFiles.FolderList("/x", ["/x/0123456789.pdf", "/x/شعبه/98765 43202.pdf", "/x/1234567890.pdf", "/x/a/0123456789.pdf", "/x/9876543202.pdf"])));
         Is(string.Join('|', list.Worksheet(1).RowsUsed().Skip(1).Select(r => $"{r.Cell(2).GetString()} {r.Cell(4).GetString()} {r.Cell(5).GetString()}")),
             $"{a}  کد ملی تکراری| شعبه نام فایل کد ملی نیست|1234567890  کد ملی معتبر نیست|{a} a کد ملی تکراری|{b}  ", "folder list");
+        Update(Directory.CreateDirectory(Path.Combine(dir.FullName, "up")).FullName).GetAwaiter().GetResult();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         dir.Delete(true);
 
         Console.WriteLine(_failed == 0 ? "OK" : $"{_failed} failed");
         return _failed;
+    }
+
+    /// The first download breaks after one byte.
+    class FakeGitHub(string json, byte[] file) : HttpMessageHandler
+    {
+        bool _broken;
+        class Cut(byte[] start) : MemoryStream(start)
+        {
+            public override ValueTask<int> ReadAsync(Memory<byte> to, CancellationToken stop = default) => Position == Length ? throw new IOException("cut") : base.ReadAsync(to, stop);
+        }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken _)
+        {
+            if (q.RequestUri!.Host == "api.github.com") return Task.FromResult(new HttpResponseMessage { Content = new StringContent(json) });
+            if (!_broken) { _broken = true; return Task.FromResult(new HttpResponseMessage { Content = new StreamContent(new Cut(file[..1])) }); }
+            var from = (int)(q.Headers.Range?.Ranges.Single().From ?? 0);
+            return Task.FromResult(new HttpResponseMessage(from > 0 ? System.Net.HttpStatusCode.PartialContent : System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(file[from..]) });
+        }
+    }
+
+    static async Task Update(string dir)
+    {
+        string exe = Path.Combine(dir, "A.exe"), db = Path.Combine(dir, "A.db"), page = "https://github.com/o/r/releases/download/v2/A.exe";
+        byte[] fresh = "new"u8.ToArray();
+        string sha = "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fresh));
+        File.WriteAllText(exe, "old");
+        File.WriteAllText(db, "checks");
+        async Task<string> Try(string tag, string sha, string url)
+        {
+            var u = new Updater("o/r", "A.exe", exe, new Version(1, 4, 0), new FakeGitHub($$"""{"tag_name":"{{tag}}","assets":[{"name":"A.exe","digest":"{{sha}}","size":3,"browser_download_url":"{{url}}"}]}""", fresh));
+            string found;
+            try { found = await u.Find() ?? "none"; if (found != "none") await u.Install(); }
+            catch (InvalidDataException) { found = "refused"; }
+            return $"{found} {File.ReadAllText(exe)} {File.ReadAllText(db)} {Directory.GetFiles(dir).Length}";
+        }
+        Is(await Try("v1.4.0", sha, page), "none old checks 2", "update: same version");
+        Is(await Try("v1.5.0", "sha256:00", page), "refused old checks 2", "update: damaged file");
+        Is(await Try("v1.5.0", sha, page.Replace("o/r", "x/y")), "refused old checks 2", "update: other repository");
+        Is(await Try("v1.10.0", sha, page), "1.10.0 new checks 3", "update: exe replaced, database kept");
+        Updater.CleanUp(exe);
+        Is(Directory.GetFiles(dir).Length, 2, "update: old exe removed");
     }
 }

@@ -24,6 +24,7 @@ static class Program
                 Process.Start(new ProcessStartInfo("https://go.microsoft.com/fwlink/p/?LinkId=2124703") { UseShellExecute = true });
             return 1;
         }
+        Updater.CleanUp(Environment.ProcessPath!);       // the exe an update replaced
         try { Application.Run(new MainForm(new Store())); }
         catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or UnauthorizedAccessException)
         {
@@ -55,6 +56,7 @@ class MainForm : Form
         services.AddSingleton(store);
         services.AddSingleton(runner);
         services.AddSingleton(new Desktop(this));
+        services.AddSingleton(new Updater("infoataback-tech/scanconstract", "ContractCheck.exe", Environment.ProcessPath!, AboutPage.Version));
 
         var view = new EmbeddedWebView
         {
@@ -112,6 +114,8 @@ public class Desktop(Form owner)
         try { Open(path); } catch (System.ComponentModel.Win32Exception) { }     // no Excel here; the file is saved anyway
         return path;
     }
+
+    public void Close() => owner.BeginInvoke(owner.Close);
 
     public void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 
