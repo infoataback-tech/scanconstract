@@ -100,6 +100,12 @@ public static class SelfTest
         Is(store.Contracts(moved)[0].File, a + "-2.pdf", "rename: saved check follows the file");
         Is(Renamer.Undo(store).Back, 2, "rename: undo");
         Is(File.ReadAllText(Path.Combine(dir.FullName, "one.pdf")) + store.Contracts(moved)[0].File + store.LastRenames().Count, "one.pdfone.pdf0", "rename: names are back");
+        if (OperatingSystem.IsWindows())
+            using (File.Open(Path.Combine(dir.FullName, "one.pdf"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var held = new ScanName { Path = Path.Combine(dir.FullName, "one.pdf"), Id = a, Go = true };
+                Is(Renamer.Apply(store, [held]) + " " + held.Note.Contains("برنامه دیگری") + store.LastRenames().Count, "0 True0", "rename: open file is reported");
+            }
         store.Delete(moved);
         store.Delete(id);
         Is(store.Runs().Count + store.Contracts(id).Count + store.Unsigned(id).Count, 0, "delete removes the check and its rows");

@@ -69,10 +69,13 @@ public static class Renamer
                 (s.Path, s.Done, s.Go, s.Note) = (to, true, false, "تغییر نام داده شد");
                 n++;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { s.Note = "تغییر نام نشد: " + e.Message; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { s.Note = "تغییر نام نشد: " + Why(e); }
         }
         return n;
     }
+
+    // 32 and 33 are the Windows sharing and lock violations.
+    static string Why(Exception e) => (e.HResult & 0xFFFF) is 32 or 33 ? "فایل در برنامه دیگری باز است؛ آن را ببندید" : e.Message;
 
     /// Puts the last renamed files back. Returns how many, and the files that could not be put back.
     public static (int Back, List<string> Failed) Undo(Store store)
@@ -85,7 +88,7 @@ public static class Renamer
                 if (store.UndoRename(id, from, to)) n++;
                 else failed.Add($"{Path.GetFileName(to)}: دیگر در پوشه نیست");
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed.Add($"{Path.GetFileName(to)}: {e.Message}"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed.Add($"{Path.GetFileName(to)}: {Why(e)}"); }
         return (n, failed);
     }
 }

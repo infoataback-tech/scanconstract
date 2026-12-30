@@ -103,7 +103,7 @@
 
     async Task Undo()
     {
-        if (!await Desktop.Confirm($"نام قبلی {_undo} فایل برگردد؟")) return;
+        if (!await Desktop.Confirm($"نام قبلی {_undo} فایل برگردد؟\nپوشه: {Path.GetDirectoryName(Store.LastRenames().FirstOrDefault().To)}")) return;
         (_error, _info) = (null, null);
         try
         {
