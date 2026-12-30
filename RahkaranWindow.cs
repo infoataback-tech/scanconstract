@@ -11,11 +11,13 @@ class RahkaranWindow : Form
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ContractCheck", "Rahkaran");
     static readonly string AddressFile = Path.Combine(Folder, "address.txt");
     readonly bool _remember;
+    readonly CoreWebView2Environment? _opener;      // a pop-up must share it
+    Task? _ready;
     readonly WebView2 _web = new() { Dock = DockStyle.Fill };
 
-    public RahkaranWindow(Uri? address, bool remember, System.Drawing.Icon? icon)
+    public RahkaranWindow(Uri? address, bool remember, System.Drawing.Icon? icon, CoreWebView2Environment? opener = null)
     {
-        _remember = remember;
+        (_remember, _opener) = (remember, opener);
         (Text, Icon, WindowState) = ("راهکاران", icon, FormWindowState.Maximized);
         var save = new Button { Text = "ذخیره ساختار صفحه", Dock = DockStyle.Top, Height = 44, Enabled = false };
         save.Click += async (_, _) => await SaveStructure();
@@ -34,10 +36,11 @@ class RahkaranWindow : Form
         };
     }
 
-    async Task Ready()
+    Task Ready() => _ready ??= Start();
+
+    async Task Start()
     {
-        if (_web.CoreWebView2 != null) return;
-        var env = await CoreWebView2Environment.CreateAsync(null, Folder);
+        var env = _opener ?? await CoreWebView2Environment.CreateAsync(null, Folder);
         var options = env.CreateCoreWebView2ControllerOptions();
         options.IsInPrivateModeEnabled = !_remember;
         await _web.EnsureCoreWebView2Async(env, options);
@@ -46,12 +49,16 @@ class RahkaranWindow : Form
         _web.CoreWebView2.NewWindowRequested += async (_, e) =>
         {
             using var wait = e.GetDeferral();
-            var popup = new RahkaranWindow(null, _remember, Icon);
-            popup.Show();
-            await popup.Ready();
-            e.NewWindow = popup._web.CoreWebView2;
             e.Handled = true;
-            popup._web.CoreWebView2.WindowCloseRequested += (_, _) => popup.Close();
+            try
+            {
+                var popup = new RahkaranWindow(null, _remember, Icon, env);
+                popup.Show();
+                await popup.Ready();
+                e.NewWindow = popup._web.CoreWebView2;
+                popup._web.CoreWebView2.WindowCloseRequested += (_, _) => popup.Close();
+            }
+            catch (Exception x) { Say("پنجره تازه باز نشد: " + x.Message); }
         };
     }
 
