@@ -164,7 +164,7 @@ public class Rahkaran
             throw new InvalidOperationException("حکمی که باز شد حکم این شخص نیست.");
 
         await OpenNotes(stop);
-        if (await Has(f, stop)) { await CloseOrder(stop); return false; }
+        if (await Has(f, 3, stop)) { await CloseOrder(stop); return false; }
 
         await Click("add", stop);
         await Edit("title", "titleCell", stop);
@@ -182,7 +182,7 @@ public class Rahkaran
         await Click("reload", stop);
         await Until("order() && (mainShown() || attachments()?.fresh)", n => n is JsonValue v && v.TryGetValue(out bool b) && b, stop, "حکم بعد از ذخیره دوباره باز نشد.", 60);
         await OpenNotes(stop);
-        if (!await Has(f, stop)) throw new InvalidOperationException("بعد از ذخیره، پیوست در حکم دیده نشد.");
+        if (!await Has(f, 20, stop)) throw new InvalidOperationException("بعد از ذخیره، پیوست در حکم دیده نشد. شاید ذخیره شده باشد؛ حکم را در راهکاران نگاه کنید.");
         await CloseOrder(stop);
         return true;
     }
@@ -194,11 +194,15 @@ public class Rahkaran
     }
 
     // shortcut: sees only the rows the table draws (about 7), scroll it when one order gets more attachments than that
-    async Task<bool> Has(OrderFile f, CancellationToken stop)
+    async Task<bool> Has(OrderFile f, int seconds, CancellationToken stop)
     {
-        await Task.Delay(700, stop);        // rows are filled in after the table appears
-        var n = await Until("attachments()", n => n != null, stop, "بخش یادداشت حکم باز نشد.");
-        return n!["rows"]!.AsArray().Any(r => r!.AsArray().Any(c => PersianText.Normalize((string?)c) == PersianText.Normalize(f.Title)));
+        // Rows are filled in after the table appears, so "not there" needs a wait.
+        for (var end = DateTime.UtcNow.AddSeconds(seconds); ; await Task.Delay(300, stop))
+        {
+            var n = await Until("attachments()", n => n != null, stop, "بخش یادداشت حکم باز نشد.");
+            if (n!["rows"]!.AsArray().Any(r => r!.AsArray().Any(c => PersianText.Normalize((string?)c) == PersianText.Normalize(f.Title)))) return true;
+            if (DateTime.UtcNow > end) return false;
+        }
     }
 
     /// The editor of a cell shows by itself, on a click or on a double-click.

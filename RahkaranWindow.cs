@@ -54,7 +54,11 @@ class RahkaranWindow : Form
         var web = _web.CoreWebView2;
         web.GetDevToolsProtocolEventReceiver("Page.fileChooserOpened").DevToolsProtocolEventReceived += (_, e) => _driver.ChooserOpened(e.ParameterObjectAsJson);
         await web.CallDevToolsProtocolMethodAsync("Page.enable", "{}");
-        _driver.Connect((method, args) => _web.InvokeAsync(_ => new ValueTask<string>(web.CallDevToolsProtocolMethodAsync(method, args))));
+        _driver.Connect((method, args) => _web.InvokeAsync(_ =>
+        {
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;      // a minimized page hardly runs
+            return new ValueTask<string>(web.CallDevToolsProtocolMethodAsync(method, args));
+        }));
         FormClosing += (_, e) =>
         {
             if (_driver.Busy && MessageBox.Show(this, "کار پیوست هنوز تمام نشده است. پنجره بسته شود؟", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) e.Cancel = true;
