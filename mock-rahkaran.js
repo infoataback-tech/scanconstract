@@ -23,7 +23,7 @@ const edit=d=>H+`<div id=usrTop_tlbMain>${icon('Save','bad()')}${icon('Reload','
 <div id=${A}_radGrid><table id=${A}_radGrid_ctl00 border=1></table></div></div><script>
 let att=${JSON.stringify(d.att)},nw=null,file=null;const $=i=>document.getElementById(i);
 function bad(){fetch('/bad')}
-function tab(i){m.style.display=i?'none':'';if(i)setTimeout(()=>{nt.style.display='';setTimeout(draw,300)},500);else nt.style.display='none'}
+function tab(i){m.style.display=i?'none':'';if(i)setTimeout(()=>{nt.style.display='';setTimeout(draw,2200)},500);else nt.style.display='none'}
 function draw(){$('${A}_radGrid_ctl00').innerHTML=att.map(a=>'<tr class=rgRow><td class=rowInd>.<td>'+a+'<td>f<td><td>').join('')}
 function add(){$('${A}_radGrid_ctl00').insertAdjacentHTML('beforeend','<tr class=rgRow id=nw><td class=rowInd><input id=__sgGridFocusCatcherInput_head size=1><td width=200>&nbsp;<td width=200>&nbsp;<td><td>');
 const r=$('nw');const E0=e0,E1=e1;r.cells[1].onclick=()=>{if(r.cells[1].contains(E0))return;r.cells[1].textContent='';r.cells[1].append(E0)};r.cells[2].onclick=()=>{if(!r.cells[2].contains(E1)){r.cells[2].textContent='';r.cells[2].append(E1);const t=$('${C}_txtTitle').value;$('${C}').append(E0);r.cells[1].textContent=t;window.title_=t}}}
