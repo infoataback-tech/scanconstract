@@ -1,6 +1,8 @@
+@implements IDisposable
+@inject Rahkaran Rahkaran
 @inject Desktop Desktop
 
-<div class="head"><div><h1>پیوست قرارداد به راهکاران</h1><p>این بخش هنوز آماده نیست. برای ساختن آن، ساختار صفحه‌های راهکاران لازم است.</p></div></div>
+<div class="head"><div><h1>پیوست قرارداد به راهکاران</h1><p>هر قرارداد به یادداشت حکم همان شخص در همان دوره پیوست می‌شود. تا تایید نکنید، چیزی در راهکاران ذخیره نمی‌شود.</p></div></div>
 <div class="card">
     <label class="big" for="address">آدرس راهکاران</label>
     <div class="row">
@@ -14,18 +16,69 @@
     @if (_info != null) { <p class="good" role="status">@_info</p> }
     @if (_error != null) { <p class="note" role="alert" style="margin-top:12px">@_error</p> }
     <ol class="steps">
-        <li>صاحب حساب خودش وارد راهکاران شود. اگر «به خاطر بسپار» تیک داشته باشد و در پنجره ورود، ذخیره رمز را بپذیرید، دفعه بعد نام کاربری و رمز آماده است. این‌ها فقط روی همین رایانه می‌مانند و رمز، رمزنگاری‌شده است. بدون تیک، چیزی ذخیره نمی‌شود.</li>
-        <li>این سه صفحه را باز کنید و در هر کدام «ذخیره ساختار صفحه» را بزنید: لیست احکام کارگزینی، یک حکم بازشده، پنجره «یادداشت» بعد از زدن «افزودن».</li>
-        <li>چیزی را ذخیره یا تغییر ندهید. فایل‌ها متن ساده‌اند؛ متن جدول‌ها و خانه‌ها در آن‌ها نیست. قبل از فرستادن نگاهی به آن‌ها بیندازید.</li>
+        <li>صاحب حساب خودش وارد راهکاران شود. اگر «به خاطر بسپار» تیک داشته باشد و در پنجره ورود، ذخیره رمز را بپذیرید، دفعه بعد نام کاربری و رمز آماده است. این‌ها فقط روی همین رایانه می‌مانند. بدون تیک، چیزی ذخیره نمی‌شود.</li>
+        <li>پوشه و دوره را بدهید و «پیدا کردن حکم‌ها» را بزنید. نام هر فایل باید کد ملی باشد.</li>
+        <li>فهرست را ببینید و «پیوست و ذخیره» را بزنید. تا وقتی کار تمام نشده، پنجره راهکاران را کوچک نکنید و در آن کلیک نکنید.</li>
     </ol>
 </div>
+<div class="card" style="margin-top:16px">
+    <label class="big" for="contracts">پوشه قراردادها</label>
+    <div class="row">
+        <input class="in path" id="contracts" dir="ltr" @bind="_folder" placeholder="C:\Scans" />
+        <button type="button" class="btn" @onclick="Pick">انتخاب پوشه</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+        <label for="from">شروع دوره</label><input class="in" id="from" dir="ltr" @bind="_start" placeholder="1403/10/01" />
+        <label for="to">پایان دوره</label><input class="in" id="to" dir="ltr" @bind="_end" placeholder="1403/12/30" />
+        <button type="button" class="btn go" disabled="@(Rahkaran.Busy || !Rahkaran.Connected)" @onclick="Find">پیدا کردن حکم‌ها</button>
+    </div>
+    @if (!Rahkaran.Connected) { <p>اول راهکاران را باز کنید و وارد شوید.</p> }
+</div>
+@if (Rahkaran.Busy)
+{
+    <div class="act" style="margin:16px 0">
+        <progress max="@Math.Max(1, Rahkaran.Total)" value="@Rahkaran.Done" aria-label="پیشرفت"></progress><span>@Rahkaran.Done از @Rahkaran.Total فایل</span>
+        <button type="button" class="btn" @onclick="Rahkaran.Cancel">توقف</button>
+    </div>
+}
+@if ((_listError ?? Rahkaran.Message) is { } err) { <p class="note" role="alert" style="margin:16px 0">@err</p> }
+@if (Rahkaran.Files is { } files)
+{
+    int go = files.Count(f => f.Go);
+    @if (!Rahkaran.Busy)
+    {
+        <div class="act" style="margin:16px 0">
+            <button type="button" class="btn go" disabled="@(go == 0 || !Rahkaran.Connected)" @onclick="Attach">پیوست و ذخیره @go فایل</button>
+            <span>@files.Count فایل در پوشه، @files.Count(f => f.Done) انجام‌شده، @files.Count(f => !f.Go && !f.Done) بدون تیک</span>
+        </div>
+    }
+    <div class="card table" style="margin-top:16px">
+        <table><thead><tr><th>پیوست</th><th>فایل</th><th>نام در راهکاران</th><th>شماره حکم</th><th>تاریخ اجرا</th><th>تاریخ اعتبار</th><th>توضیحات</th></tr></thead>
+        <tbody>@foreach (var f in files)
+        {
+            <tr @key="f">
+                <td><input type="checkbox" aria-label="پیوست @Path.GetFileName(f.Path)" @bind="f.Go" disabled="@(f.Done || !f.Found || Rahkaran.Busy)" /></td>
+                <td><button type="button" class="link path" dir="ltr" title="@f.Path" @onclick="() => OpenFile(f)">@Path.GetFileName(f.Path)</button></td>
+                <td>@f.Name</td><td class="n">@f.Number</td><td class="n">@f.Start</td><td class="n">@f.End</td>
+                <td>@if (f.Done) { <span class="tag ok">@f.Note</span> } else if (f.Note != "") { <span class="warned">@f.Note</span> }</td>
+            </tr>
+        }</tbody></table>
+    </div>
+}
 
 @code {
     string? _address, _error, _info;
     bool _remember, _saved, _forgetting;
 
+    [Parameter] public string? Folder { get; set; }
+    [Parameter] public string? Start { get; set; }
+    [Parameter] public string? End { get; set; }
+    string? _folder, _start, _end, _listError;
+
     protected override void OnInitialized()
     {
+        (_folder, _start, _end) = (Folder, Start, End);
+        Rahkaran.Changed += OnChanged;
         _address = Desktop.RahkaranAddress;
         _remember = _saved = _address != null;
     }
@@ -58,4 +111,34 @@
         }
         else _error = "آدرس کامل را وارد کنید؛ با http شروع می‌شود.";
     }
+
+    void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    async Task Pick() => _folder = await Desktop.PickFolder(_folder) ?? _folder;
+
+    void Find()
+    {
+        _listError = null;
+        var dir = _folder?.Trim().Trim('"');
+        string? start = PersianText.ParseDate(_start), end = PersianText.ParseDate(_end);
+        if (!Directory.Exists(dir)) _listError = "پوشه قراردادها پیدا نشد.";
+        else if (start == null || end == null || string.CompareOrdinal(start, end) >= 0) _listError = "شروع و پایان دوره را درست وارد کنید، مثل 1403/10/01.";
+        else _ = Rahkaran.Find(dir, start, end);
+    }
+
+    async Task Attach()
+    {
+        _listError = null;
+        int n = Rahkaran.Files!.Count(f => f.Go);
+        if (await Desktop.Confirm($"{n} قرارداد در راهکاران پیوست و ذخیره شود؟\nاین کار حکم‌های واقعی را تغییر می‌دهد. بهتر است بار اول فقط یک نفر را تیک بزنید.")) _ = Rahkaran.Attach();
+    }
+
+    void OpenFile(OrderFile f)
+    {
+        _listError = null;
+        try { Desktop.Open(f.Path); }
+        catch (Exception e) { _listError = "فایل باز نشد: " + e.Message; }
+    }
+
+    public void Dispose() => Rahkaran.Changed -= OnChanged;
 }

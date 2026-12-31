@@ -33,6 +33,7 @@ public static class SelfTest
         Is(PersianText.ParseDate("۱۴۰۲/۱۰/۱"), s, "persian digits");
         Is(PersianText.ParseDate("14021001"), s, "compact");
         Is(PersianText.ParseDate("1402/12/30"), null, "not a leap year");
+        Orders();
         Is(PersianText.ParseDate("1403/12/30"), "1403/12/30", "leap year");
         Is(PersianText.IdFromFileName("/x/123456789.pdf"), a, "lost leading zero");
         Is(PersianText.IdFromFileName("سه ماهه 1404.pdf"), null, "not an id");
@@ -147,6 +148,26 @@ public static class SelfTest
             var from = (int)(q.Headers.Range?.Ranges.Single().From ?? 0);
             return Task.FromResult(new HttpResponseMessage(from > 0 ? System.Net.HttpStatusCode.PartialContent : System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(file[from..]) });
         }
+    }
+
+    /// Which order a contract file is attached to.
+    static void Orders()
+    {
+        const string s = "1402/10/01", e = "1402/12/29", id = "0012345679";
+        OrderRow Row(string code, string start, string end) => new("x", code, "۷", start, end);
+        string Try(params OrderRow[] rows)
+        {
+            var f = Rahkaran.Describe($"{id}.pdf", s, e);
+            Rahkaran.Judge(f, [.. rows], s, e);
+            return $"{f.Found} {f.Go} {f.Number}";
+        }
+        Is(Try(Row("۱۲۳۴۵۶۷۹", "۱۴۰۲/۱۰/۰۱", "۱۴۰۲/۱۲/۲۹"), Row(id, "1402/07/01", "1402/09/30")), "True True 7", "order: same period");
+        Is(Try(Row(id, "1402/11/05", e)), "True False 7", "order: starts inside the period");
+        Is(Try(Row(id, s, e), Row(id, s, e)), "False False ", "order: two for the period");
+        Is(Try(Row("0499370899", s, e)), "False False ", "order: another person");
+        Is(Try(Row(id, "1402/07/01", "1402/09/30")), "False False ", "order: another period");
+        Is(Rahkaran.Describe("0012345679-2.pdf", s, e).Title, $"قرارداد {s} تا {e} (2)", "order: title of a second file");
+        Is(Rahkaran.Describe("scan.pdf", s, e).Id, null, "order: file without an id");
     }
 
     static async Task Update(string dir)

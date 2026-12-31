@@ -46,6 +46,7 @@ class MainForm : Form
     public MainForm(Store store)
     {
         var runner = new Runner(store);
+        var rahkaran = new Rahkaran();
         Text = "کنترل قراردادهای پرسنل";
         using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico")!) Icon = new System.Drawing.Icon(icon);
         MinimumSize = new System.Drawing.Size(900, 600);
@@ -55,7 +56,8 @@ class MainForm : Form
         services.AddWindowsFormsBlazorWebView();
         services.AddSingleton(store);
         services.AddSingleton(runner);
-        services.AddSingleton(new Desktop(this));
+        services.AddSingleton(rahkaran);
+        services.AddSingleton(new Desktop(this, rahkaran));
         services.AddSingleton(new Updater("infoataback-tech/scanconstract", "ContractCheck.exe", Environment.ProcessPath!, AboutPage.Version));
 
         var view = new EmbeddedWebView
@@ -72,6 +74,8 @@ class MainForm : Form
 
         FormClosing += (_, e) =>
         {
+            if (rahkaran.Busy && MessageBox.Show(this, "کار پیوست در راهکاران هنوز تمام نشده است. برنامه بسته شود؟", Text,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { e.Cancel = true; return; }
             if (runner.Busy && MessageBox.Show(this, "بررسی هنوز تمام نشده و نتیجه آن ذخیره نمی‌شود. برنامه بسته شود؟", Text,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) e.Cancel = true;
         };
@@ -85,7 +89,7 @@ class EmbeddedWebView : BlazorWebView
 }
 
 /// Windows dialogs for the page.
-public class Desktop(Form owner)
+public class Desktop(Form owner, Rahkaran rahkaran)
 {
     const string Excel = "Excel (*.xlsx)|*.xlsx";
 
@@ -119,7 +123,7 @@ public class Desktop(Form owner)
 
     public void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 
-    public void OpenRahkaran(Uri address, bool remember) => owner.BeginInvoke(() => new RahkaranWindow(address, remember, owner.Icon).Show());
+    public void OpenRahkaran(Uri address, bool remember) => owner.BeginInvoke(() => RahkaranWindow.Open(address, remember, owner.Icon, rahkaran));
 
     public string? RahkaranAddress => RahkaranWindow.RememberedAddress;
 
